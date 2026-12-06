@@ -59,6 +59,8 @@ const CHECKOUT_COPY = {
     madeInItaly: "Made in Italy · Europe",
     freeReturns: "Free returns within 30 days",
     encryptedCheckout: "Encrypted secure checkout",
+    embedWaiting: "Loading your order...",
+    embedMissingData: "We could not load your details. Please close this window and try again.",
   },
   pt: {
     language: "Idioma",
@@ -118,6 +120,8 @@ const CHECKOUT_COPY = {
     madeInItaly: "Feito na Itália · Europa",
     freeReturns: "Devoluções grátis em até 30 dias",
     encryptedCheckout: "Checkout seguro e criptografado",
+    embedWaiting: "Carregando seu pedido...",
+    embedMissingData: "Não conseguimos carregar seus dados. Feche esta janela e tente novamente.",
   },
   es: {
     language: "Idioma",
@@ -177,6 +181,8 @@ const CHECKOUT_COPY = {
     madeInItaly: "Hecho en Italia · Europa",
     freeReturns: "Devoluciones gratuitas durante 30 días",
     encryptedCheckout: "Pago seguro y cifrado",
+    embedWaiting: "Cargando tu pedido...",
+    embedMissingData: "No pudimos cargar tus datos. Cierra esta ventana e inténtalo de nuevo.",
   },
 } satisfies Record<CheckoutLanguage, Record<string, string>>;
 

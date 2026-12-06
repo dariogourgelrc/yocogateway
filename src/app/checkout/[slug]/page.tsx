@@ -4,6 +4,7 @@ import { getProductBySlug } from "@/lib/db/products";
 import { getOrderById } from "@/lib/db/orders";
 import { getOfferById } from "@/lib/db/product-offers";
 import { CheckoutPage } from "@/components/checkout/checkout-page";
+import { EmbedCheckout } from "@/components/checkout/embed-checkout";
 import type { Metadata } from "next";
 
 const COUNTRY_CURRENCY: Record<string, string> = {
@@ -78,6 +79,17 @@ export default async function CheckoutPageRoute({
     ({ config, ...rest }) => ({ ...rest, config: null })
   );
 
+  // Popup checkout (public/embed.js): price + card only, buyer data comes from the host page
+  if (embed === "1") {
+    return (
+      <EmbedCheckout
+        product={product}
+        detectedCurrency={detectedCurrency}
+        offerId={product.activeOffer?.id}
+      />
+    );
+  }
+
   // Pre-fill buyer data from abandoned order, upsell redirect, or external project
   let recoverData:
     | {
@@ -131,7 +143,6 @@ export default async function CheckoutPageRoute({
       offerId={product.activeOffer?.id}
       recoverData={recoverData}
       exitIntentOffer={exitIntentOffer ?? undefined}
-      embed={embed === "1"}
     />
   );
 }
