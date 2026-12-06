@@ -57,6 +57,7 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
       ZAR: rp.ZAR ? (rp.ZAR / 100).toFixed(2) : "",
       BWP: rp.BWP ? (rp.BWP / 100).toFixed(2) : "",
       USD: rp.USD ? (rp.USD / 100).toFixed(2) : "",
+      EUR: rp.EUR ? (rp.EUR / 100).toFixed(2) : "",
     };
   });
 
@@ -351,6 +352,7 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
                 <option value="NAD">NAD (Namibian Dollar)</option>
                 <option value="ZAR">ZAR (South African Rand)</option>
                 <option value="USD">USD (US Dollar)</option>
+                <option value="EUR">EUR (Euro)</option>
               </select>
             </div>
           </div>
@@ -421,6 +423,15 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
                 step="0.01"
                 value={regionalPricing.USD}
                 onChange={(e) => setRegionalPricing({ ...regionalPricing, USD: e.target.value })}
+                placeholder="149.99"
+              />
+              <Input
+                label="EUR Price (Euro)"
+                type="number"
+                min={0}
+                step="0.01"
+                value={regionalPricing.EUR}
+                onChange={(e) => setRegionalPricing({ ...regionalPricing, EUR: e.target.value })}
                 placeholder="149.99"
               />
             </div>

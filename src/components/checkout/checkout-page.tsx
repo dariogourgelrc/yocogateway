@@ -25,6 +25,7 @@ const CURRENCY_OPTIONS = [
   { code: "ZAR", label: "R — South Africa" },
   { code: "BWP", label: "P — Botswana" },
   { code: "USD", label: "US$ — United States" },
+  { code: "EUR", label: "€ — Euro" },
 ];
 
 interface CheckoutPageProps {

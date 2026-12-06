@@ -21,6 +21,10 @@ describe("formatCurrency", () => {
     expect(formatCurrency(500, "USD")).toBe("$ 5.00");
   });
 
+  it("formats EUR with the euro symbol", () => {
+    expect(formatCurrency(1234, "EUR")).toBe("€ 12.34");
+  });
+
   it("formats Spanish decimal separators", () => {
     expect(formatCurrency(500, "USD", "es")).toBe("$ 5,00");
   });

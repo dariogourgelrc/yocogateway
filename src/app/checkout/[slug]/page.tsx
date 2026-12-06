@@ -11,6 +11,10 @@ const COUNTRY_CURRENCY: Record<string, string> = {
   ZA: "ZAR", // South Africa
   BW: "BWP", // Botswana
   US: "USD", // United States
+  AT: "EUR", BE: "EUR", BG: "EUR", CY: "EUR", EE: "EUR", FI: "EUR",
+  FR: "EUR", DE: "EUR", GR: "EUR", HR: "EUR", IE: "EUR",
+  IT: "EUR", LV: "EUR", LT: "EUR", LU: "EUR", MT: "EUR",
+  NL: "EUR", PT: "EUR", SK: "EUR", SI: "EUR", ES: "EUR",
 };
 
 export const dynamic = "force-dynamic";

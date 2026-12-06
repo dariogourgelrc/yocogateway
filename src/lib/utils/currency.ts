@@ -2,6 +2,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   NAD: "N$",
   ZAR: "R",
   USD: "$",
+  EUR: "€",
 };
 
 export function getCurrencySymbol(currency: string): string {
