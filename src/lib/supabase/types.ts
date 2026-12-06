@@ -184,6 +184,7 @@ export interface CreateOrderRequest {
   selected_bump_ids: string[]; // which order bumps the buyer checked
   tracking_params: TrackingParams;
   shipping_address?: ShippingAddress; // required for physical products
+  embed?: boolean; // checkout opened inside the popup (public/embed.js)
 }
 
 export interface CreateOrderResponse {

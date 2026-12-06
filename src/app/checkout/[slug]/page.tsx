@@ -50,6 +50,7 @@ export default async function CheckoutPageRoute({
     prefill_city?: string;
     prefill_postal?: string;
     prefill_country?: string;
+    embed?: string;
   }>;
 }) {
   const { slug } = await params;
@@ -57,6 +58,7 @@ export default async function CheckoutPageRoute({
     recover,
     prefill_name, prefill_email, prefill_phone,
     prefill_address, prefill_city, prefill_postal, prefill_country,
+    embed,
   } = await searchParams;
 
   let product;
@@ -129,6 +131,7 @@ export default async function CheckoutPageRoute({
       offerId={product.activeOffer?.id}
       recoverData={recoverData}
       exitIntentOffer={exitIntentOffer ?? undefined}
+      embed={embed === "1"}
     />
   );
 }

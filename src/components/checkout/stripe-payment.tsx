@@ -23,6 +23,7 @@ interface StripePaymentProps {
   upsellUrl: string | null;
   disabled: boolean;
   autoLoad?: boolean;
+  embed?: boolean;
   buyerName: string;
   buyerEmail: string;
   buyerPhone: string;
@@ -45,6 +46,7 @@ export function StripePayment({
   currency,
   disabled,
   autoLoad,
+  embed,
   buyerName,
   buyerEmail,
   buyerPhone,
@@ -102,6 +104,7 @@ export function StripePayment({
           custom_price: customPrice,
           language,
           success_path_prefix: `/checkout/${slug}/success?lang=${language}`,
+          embed: embed || undefined,
         }),
       });
 
@@ -132,6 +135,7 @@ export function StripePayment({
     currency,
     customPrice,
     language,
+    embed,
     buyerName,
     buyerEmail,
     buyerPhone,

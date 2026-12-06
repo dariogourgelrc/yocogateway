@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ProductInfo } from "./product-info";
 import { OrderBumpCard } from "./order-bump-card";
@@ -39,9 +39,18 @@ interface CheckoutPageProps {
     address?: { address_line: string; city: string; postal_code: string; country: string };
   };
   exitIntentOffer?: ProductOffer;
+  /** Rendered inside the popup iframe opened by public/embed.js */
+  embed?: boolean;
 }
 
-export function CheckoutPage({ product: initialProduct, detectedCurrency, offerId, recoverData, exitIntentOffer }: CheckoutPageProps) {
+/** Messages the popup iframe sends to the host page (public/embed.js). */
+function postToHost(message: Record<string, unknown>) {
+  if (typeof window !== "undefined" && window.parent !== window) {
+    window.parent.postMessage(message, "*");
+  }
+}
+
+export function CheckoutPage({ product: initialProduct, detectedCurrency, offerId, recoverData, exitIntentOffer, embed = false }: CheckoutPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -107,7 +116,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
   const [showExitIntent, setShowExitIntent] = useState(false);
 
   useEffect(() => {
-    if (!exitIntentOffer) return;
+    if (!exitIntentOffer || embed) return;
     let shown = false;
     const handleMouseLeave = (e: MouseEvent) => {
       if (shown || e.clientY > 20) return;
@@ -116,7 +125,24 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
     };
     document.addEventListener("mouseleave", handleMouseLeave);
     return () => document.removeEventListener("mouseleave", handleMouseLeave);
-  }, [exitIntentOffer]);
+  }, [exitIntentOffer, embed]);
+
+  // Popup mode: tell the host page our content height so the modal fits it
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!embed || !root) return;
+    const report = () =>
+      postToHost({
+        type: "checkout-embed:resize",
+        height: Math.ceil(root.getBoundingClientRect().height),
+      });
+    const observer = new ResizeObserver(report);
+    observer.observe(root);
+    postToHost({ type: "checkout-embed:ready" });
+    report();
+    return () => observer.disconnect();
+  }, [embed]);
 
   // Extract UTM params on mount
   useEffect(() => {
@@ -127,7 +153,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
 
   // Intercept browser back button → redirect to back_redirect_url
   useEffect(() => {
-    if (!product.back_redirect_url) return;
+    if (!product.back_redirect_url || embed) return;
 
     const backUrl = product.back_redirect_url;
 
@@ -142,7 +168,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [product.back_redirect_url]);
+  }, [product.back_redirect_url, embed]);
 
   // Init client-side trackers
   const tracker = useTracker(product.product_trackers);
@@ -208,6 +234,14 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
       });
 
       setTimeout(() => {
+        if (embed) {
+          // The host page navigates the top window — never load upsell/success inside the popup
+          const destination =
+            product.upsell_url ||
+            `${window.location.origin}/checkout/${product.slug}/success?lang=${language}&order_id=${orderId}`;
+          postToHost({ type: "checkout-embed:redirect", url: destination, order_id: orderId });
+          return;
+        }
         if (product.upsell_url) {
           window.location.href = product.upsell_url;
         } else {
@@ -215,7 +249,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
         }
       }, 500);
     },
-    [tracker, product, total, eventId, router]
+    [tracker, product, total, eventId, router, embed, language]
   );
 
   const handlePaymentFailure = useCallback((error: string) => {
@@ -224,7 +258,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
   }, []);
 
   return (
-    <div lang={language} className="min-h-screen bg-gray-50">
+    <div ref={rootRef} lang={language} className={embed ? "bg-white" : "min-h-screen bg-gray-50"}>
       {/* Exit intent modal */}
       {showExitIntent && exitIntentOffer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
@@ -279,11 +313,11 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
         </div>
       )}
 
-      <div className="mx-auto max-w-md px-4 py-8">
-        <div className="overflow-hidden rounded-xl bg-white shadow-sm">
+      <div className={embed ? "mx-auto max-w-md" : "mx-auto max-w-md px-4 py-8"}>
+        <div className={embed ? "bg-white" : "overflow-hidden rounded-xl bg-white shadow-sm"}>
           {/* Product header */}
           <div className="border-b border-gray-100 px-5 py-4">
-            {product.back_redirect_url && (
+            {product.back_redirect_url && !embed && (
               <button
                 onClick={() => (window.location.href = product.back_redirect_url!)}
                 className="mb-2 text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1"
@@ -447,6 +481,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
                 upsellUrl={product.upsell_url}
                 disabled={!formValid || paymentStatus === "processing"}
                 autoLoad={product.type === "physical" && !flexiblePricing}
+                embed={embed}
                 buyerName={buyerInfo.name}
                 buyerEmail={buyerInfo.email}
                 buyerPhone={buyerInfo.phone}

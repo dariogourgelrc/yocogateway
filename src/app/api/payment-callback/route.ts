@@ -15,6 +15,8 @@ import type { OrderWithItems } from "@/lib/supabase/types";
 export async function GET(request: NextRequest) {
   const orderId = request.nextUrl.searchParams.get("order_id");
   const redirectTo = request.nextUrl.searchParams.get("redirect_to");
+  // Set when the checkout ran inside the popup iframe (public/embed.js)
+  const embed = request.nextUrl.searchParams.get("embed") === "1";
 
   if (!orderId || !redirectTo) {
     return NextResponse.json(
@@ -93,50 +95,81 @@ export async function GET(request: NextRequest) {
   // Fire browser-side Facebook pixel Purchase before redirecting.
   // This ensures Purchase fires even when redirecting to an upsell URL
   // (which would skip the success page where the pixel would otherwise fire).
-  if (fbPixelIds.length > 0 && processedOrder) {
-    const tp = processedOrder.tracking_params as unknown as Record<string, unknown>;
-    const eventId = (tp?.event_id as string) || processedOrder.id;
-    return new NextResponse(
-      buildPixelRedirectHtml(
-        fbPixelIds,
-        processedOrder.total_amount,
-        processedOrder.currency,
-        eventId,
-        productName,
-        finalUrl
-      ),
-      { headers: { "Content-Type": "text/html; charset=utf-8" } }
-    );
+  const pixel =
+    fbPixelIds.length > 0 && processedOrder
+      ? {
+          pixelIds: fbPixelIds,
+          totalAmountCents: processedOrder.total_amount,
+          currency: processedOrder.currency,
+          eventId:
+            ((processedOrder.tracking_params as unknown as Record<string, unknown>)?.event_id as string) ||
+            processedOrder.id,
+          productName,
+        }
+      : null;
+
+  if (pixel || embed) {
+    return new NextResponse(buildRedirectHtml(finalUrl, pixel, embed), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
   }
 
   return NextResponse.redirect(finalUrl);
 }
 
-function buildPixelRedirectHtml(
-  pixelIds: string[],
-  totalAmountCents: number,
-  currency: string,
-  eventId: string,
-  productName: string,
-  redirectUrl: string
+interface PixelPurchase {
+  pixelIds: string[];
+  totalAmountCents: number;
+  currency: string;
+  eventId: string;
+  productName: string;
+}
+
+function buildRedirectHtml(
+  redirectUrl: string,
+  pixel: PixelPurchase | null,
+  embed: boolean
 ): string {
-  const inits = pixelIds
-    .map((id) => `fbq('init',${JSON.stringify(id)});`)
-    .join("");
-  const purchasePayload = JSON.stringify({
-    value: parseFloat((totalAmountCents / 100).toFixed(2)),
-    currency,
-    content_name: productName,
-    eventID: eventId,
-  });
-  const safeRedirectUrl = redirectUrl.replace(/"/g, "&quot;");
+  let pixelScript = "";
+  if (pixel) {
+    const inits = pixel.pixelIds
+      .map((id) => `fbq('init',${JSON.stringify(id)});`)
+      .join("");
+    const purchasePayload = JSON.stringify({
+      value: parseFloat((pixel.totalAmountCents / 100).toFixed(2)),
+      currency: pixel.currency,
+      content_name: pixel.productName,
+      eventID: pixel.eventId,
+    });
+    pixelScript = `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+${inits}fbq('track','Purchase',${purchasePayload});`;
+  }
+
+  const url = JSON.stringify(redirectUrl).replace(/</g, "\\u003c");
+
+  // Inside the popup iframe, the host page (embed.js) navigates the top window.
+  // If the page isn't framed (or nobody answers), fall back to a normal redirect.
+  const redirectScript = embed
+    ? `setTimeout(function(){
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "checkout-embed:redirect", url: ${url} }, "*");
+    setTimeout(function(){ window.location.replace(${url}); }, 4000);
+  } else {
+    window.location.replace(${url});
+  }
+},300);`
+    : `setTimeout(function(){window.location.replace(${url});},300);`;
+
+  const safeRedirectUrl = redirectUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const metaRefresh = embed
+    ? ""
+    : `<meta http-equiv="refresh" content="1;url=${safeRedirectUrl}">`;
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="1;url=${safeRedirectUrl}">
+${metaRefresh}
 <script>
-!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
-${inits}fbq('track','Purchase',${purchasePayload});
-setTimeout(function(){window.location.replace(${JSON.stringify(redirectUrl)});},300);
+${pixelScript}
+${redirectScript}
 </script>
 </head><body></body></html>`;
 }

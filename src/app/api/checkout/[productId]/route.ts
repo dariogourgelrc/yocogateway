@@ -228,6 +228,10 @@ export async function POST(
       product.upsell_url ||
       `${appUrl}${successPath}`;
 
+    // Popup checkout (public/embed.js): payment-callback must hand the final URL
+    // to the host page instead of loading the upsell/success page inside the iframe.
+    const embedSuffix = body.embed ? "&embed=1" : "";
+
     let paymentSessionId: string;
     let responseExtra: Record<string, unknown>;
 
@@ -236,7 +240,7 @@ export async function POST(
       // anything else outright (even https://localhost), and the embed only needs
       // it as a fallback for redirect-based payment methods (3DS, bank redirects).
       const whopRedirectUrl = appUrl.startsWith("https://")
-        ? `${appUrl}/api/payment-callback?order_id=${order.id}&redirect_to=${encodeURIComponent(finalDestination)}`
+        ? `${appUrl}/api/payment-callback?order_id=${order.id}&redirect_to=${encodeURIComponent(finalDestination)}${embedSuffix}`
         : undefined;
 
       const whopSession = await createWhopSession({
@@ -257,7 +261,7 @@ export async function POST(
         purchase_url: whopSession.purchaseUrl,
       };
     } else {
-      const returnUrl = `${appUrl}/api/payment-callback?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}&redirect_to=${encodeURIComponent(finalDestination)}`;
+      const returnUrl = `${appUrl}/api/payment-callback?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}&redirect_to=${encodeURIComponent(finalDestination)}${embedSuffix}`;
 
       const stripeSession = await createStripeSession({
         stripeSecretKey: stripeSecretKey,
