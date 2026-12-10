@@ -8,6 +8,8 @@ import { createOrderItems } from "@/lib/db/order-items";
 import { getUserSettings } from "@/lib/db/user-settings";
 import { createStripeSession } from "@/lib/stripe/create-session";
 import { createWhopSession, resolveWhopCurrency } from "@/lib/whop/create-session";
+import { initializeTransaction, resolvePaystackCurrency } from "@/lib/paystack/client";
+import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
 import { createServerClient } from "@/lib/supabase/server";
 import type {
@@ -57,8 +59,18 @@ export async function POST(
     let stripePublishableKey = "";
     let whopApiKey = "";
     let whopCompanyId = "";
+    let paystackSecretKey = "";
 
-    if (provider === "whop") {
+    if (provider === "paystack") {
+      const key = await getPaystackSecretKey(product);
+      if (!key) {
+        return NextResponse.json(
+          { error: "Payment not configured for this product" },
+          { status: 500 }
+        );
+      }
+      paystackSecretKey = key;
+    } else if (provider === "whop") {
       if (product.whop_api_key && product.whop_company_id) {
         whopApiKey = product.whop_api_key;
         whopCompanyId = product.whop_company_id;
@@ -235,7 +247,30 @@ export async function POST(
     let paymentSessionId: string;
     let responseExtra: Record<string, unknown>;
 
-    if (provider === "whop") {
+    if (provider === "paystack") {
+      // Our order id doubles as the Paystack reference — unique per attempt, and lets
+      // the webhook / callback find the order straight from Paystack's payload.
+      const tx = await initializeTransaction({
+        secretKey: paystackSecretKey,
+        email: buyerEmail,
+        amountInCents: total,
+        currency: resolvePaystackCurrency(activeCurrency),
+        reference: order.id,
+        metadata: {
+          order_id: order.id,
+          product_id: product.id,
+          buyer_name: buyerName,
+          buyer_phone: buyerPhone,
+        },
+      });
+
+      paymentSessionId = tx.reference;
+      responseExtra = {
+        provider: "paystack",
+        paystack_access_code: tx.access_code,
+        paystack_reference: tx.reference,
+      };
+    } else if (provider === "whop") {
       // Only pass a redirect_url when it's a real public https domain — Whop rejects
       // anything else outright (even https://localhost), and the embed only needs
       // it as a fallback for redirect-based payment methods (3DS, bank redirects).

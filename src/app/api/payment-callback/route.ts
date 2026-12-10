@@ -6,10 +6,12 @@ import { fireServerTrackers } from "@/lib/trackers/server-registry";
 import { sendConfirmationEmail } from "@/lib/notifications/email";
 import { sendWhatsAppConfirmation } from "@/lib/notifications/whatsapp";
 import { sendSaleNotification } from "@/lib/notifications/sale-alert";
+import { verifyTransaction, isTransactionPaidFor } from "@/lib/paystack/client";
+import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 import type { OrderWithItems } from "@/lib/supabase/types";
 
 /**
- * Stripe always redirects here after successful payment.
+ * Stripe redirects here after payment; the Whop and Paystack embeds call it from the browser.
  * Handles: mark paid → UTMify → email → WhatsApp → pixel Purchase → redirect.
  */
 export async function GET(request: NextRequest) {
@@ -33,16 +35,34 @@ export async function GET(request: NextRequest) {
     const order = await getOrderById(orderId);
 
     if (order) {
+      const [product, trackers] = await Promise.all([
+        getProductById(order.product_id),
+        getProductTrackers(order.product_id),
+      ]);
+
+      // Paystack: the browser's onSuccess is not proof of payment — confirm with
+      // Paystack's API (status, amount, currency) before marking the order paid.
+      if (product?.payment_provider === "paystack" && order.status !== "paid") {
+        let confirmed = false;
+        try {
+          const secretKey = await getPaystackSecretKey(product);
+          if (secretKey) {
+            const tx = await verifyTransaction(secretKey, order.yoco_payment_id || order.id);
+            confirmed = isTransactionPaidFor(tx, order);
+          }
+        } catch (err) {
+          console.error("payment-callback: Paystack verification failed:", err);
+        }
+        if (!confirmed) {
+          return NextResponse.json({ error: "Payment not confirmed" }, { status: 402 });
+        }
+      }
+
       processedOrder = order;
 
       if (order.status !== "paid") {
         await updateOrderStatus(order.id, "paid");
       }
-
-      const [product, trackers] = await Promise.all([
-        getProductById(order.product_id),
-        getProductTrackers(order.product_id),
-      ]);
 
       productName = product?.name || "";
 

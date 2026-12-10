@@ -51,7 +51,7 @@ export async function POST(
       remarketing_offer_1: null,
       remarketing_offer_2: null,
       remarketing_offer_3: null,
-      // Stripe/Whop keys intentionally not copied
+      // Stripe/Whop/Paystack keys intentionally not copied
       stripe_secret_key: null,
       stripe_publishable_key: null,
       stripe_webhook_secret: null,
@@ -60,6 +60,7 @@ export async function POST(
       whop_api_key: null,
       whop_company_id: null,
       whop_webhook_secret: null,
+      paystack_secret_key: null,
     });
 
     await Promise.all(

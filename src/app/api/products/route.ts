@@ -80,6 +80,7 @@ export async function POST(request: NextRequest) {
       whop_api_key: null,
       whop_company_id: null,
       whop_webhook_secret: null,
+      paystack_secret_key: null,
     };
 
     const product = await createProduct(productData);

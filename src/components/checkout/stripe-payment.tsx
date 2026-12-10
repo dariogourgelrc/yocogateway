@@ -62,6 +62,9 @@ export function StripePayment({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [stripePromise, setStripePromise] = useState<ReturnType<typeof loadStripe> | null>(null);
   const [whopSession, setWhopSession] = useState<{ sessionId: string; orderId: string } | null>(null);
+  const [paystackSession, setPaystackSession] = useState<{ accessCode: string; orderId: string } | null>(null);
+  const [paystackOpen, setPaystackOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,7 +85,72 @@ export function StripePayment({
     [onPaymentSuccess]
   );
 
+  // Paystack: the server re-verifies the transaction with Paystack before marking
+  // the order paid (402 until it does) — retry briefly in case it lags a moment.
+  const handlePaystackComplete = useCallback(
+    async (orderId: string) => {
+      setPaystackOpen(false);
+      setLoading(true);
+      const callbackUrl = `/api/payment-callback?order_id=${orderId}&redirect_to=${encodeURIComponent(window.location.href)}`;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const res = await fetch(callbackUrl);
+          if (res.ok) {
+            onPaymentSuccess(orderId);
+            return;
+          }
+        } catch {
+          // network blip — retry
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      setLoading(false);
+      setError(copy.paymentNotConfirmed);
+      onPaymentFailure("Paystack payment could not be verified");
+    },
+    [onPaymentSuccess, onPaymentFailure, copy.paymentNotConfirmed]
+  );
+
+  const openPaystack = useCallback(
+    async (session: { accessCode: string; orderId: string }) => {
+      setError(null);
+      setNotice(null);
+      setLoading(true);
+      setPaystackOpen(true);
+      try {
+        // Browser-only library — load it on demand
+        const { default: PaystackPop } = await import("@paystack/inline-js");
+        new PaystackPop().resumeTransaction(session.accessCode, {
+          onLoad: () => setLoading(false),
+          onSuccess: () => handlePaystackComplete(session.orderId),
+          onCancel: () => {
+            setPaystackOpen(false);
+            setLoading(false);
+            setNotice(copy.paymentCancelled);
+          },
+          onError: (err) => {
+            setPaystackOpen(false);
+            setLoading(false);
+            setError(copy.paymentFailed);
+            onPaymentFailure(err?.message || "Paystack failed to load");
+          },
+        });
+      } catch (err) {
+        setPaystackOpen(false);
+        setLoading(false);
+        setError(copy.paymentFailed);
+        onPaymentFailure(err instanceof Error ? err.message : "Paystack failed to load");
+      }
+    },
+    [handlePaystackComplete, onPaymentFailure, copy.paymentCancelled, copy.paymentFailed]
+  );
+
   const handlePay = useCallback(async () => {
+    // Paystack transaction already created — just reopen its popup (e.g. after cancel)
+    if (paystackSession) {
+      openPaystack(paystackSession);
+      return;
+    }
     setLoading(true);
     setError(null);
     onPaymentStart();
@@ -115,6 +183,13 @@ export function StripePayment({
 
       const data = await res.json();
 
+      if (data.provider === "paystack" && data.paystack_access_code) {
+        const session = { accessCode: data.paystack_access_code, orderId: data.order_id };
+        setPaystackSession(session);
+        openPaystack(session);
+        return;
+      }
+
       if (data.provider === "whop" && data.whop_session_id) {
         setWhopSession({ sessionId: data.whop_session_id, orderId: data.order_id });
         return;
@@ -145,11 +220,13 @@ export function StripePayment({
     eventId,
     onPaymentStart,
     onPaymentFailure,
+    paystackSession,
+    openPaystack,
   ]);
 
   // Auto-trigger for physical products as soon as the form becomes valid
   useEffect(() => {
-    if (autoLoad && !disabled && !clientSecret && !whopSession && !loading) {
+    if (autoLoad && !disabled && !clientSecret && !whopSession && !paystackSession && !loading) {
       handlePay();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -183,6 +260,31 @@ export function StripePayment({
           }}
         />
         <p className="text-center text-xs text-gray-400">{copy.securedByWhop}</p>
+      </div>
+    );
+  }
+
+  // Paystack opens its own popup over the page. Inside our embed iframe that popup
+  // can only use the iframe's area, so hold the frame tall while it's open.
+  if (paystackSession) {
+    return (
+      <div className="space-y-3" style={embed && paystackOpen ? { minHeight: 640 } : undefined}>
+        {loading || paystackOpen ? (
+          <div className="flex items-center justify-center gap-2 py-6 text-sm text-gray-500">
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+            {copy.loadingPayment}
+          </div>
+        ) : (
+          <Button size="lg" className="w-full text-base" disabled={disabled} onClick={handlePay}>
+            {copy.completePurchase}
+          </Button>
+        )}
+        {notice && !paystackOpen && <p className="text-center text-sm text-gray-600">{notice}</p>}
+        {error && <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+        <p className="text-center text-xs text-gray-400">{copy.securedByPaystack}</p>
       </div>
     );
   }

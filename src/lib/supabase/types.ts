@@ -36,10 +36,11 @@ export interface Product {
   stripe_publishable_key: string | null;
   stripe_webhook_secret: string | null;
   exit_intent_offer_id: string | null;
-  payment_provider: "stripe" | "whop";
+  payment_provider: "stripe" | "whop" | "paystack";
   whop_api_key: string | null;
   whop_company_id: string | null;
   whop_webhook_secret: string | null;
+  paystack_secret_key: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +54,7 @@ export interface UserSettings {
   whop_api_key: string;
   whop_company_id: string;
   whop_webhook_secret: string;
+  paystack_secret_key: string;
   created_at: string;
   updated_at: string;
 }

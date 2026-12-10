@@ -8,16 +8,19 @@ import { Button } from "@/components/ui/button";
 interface SettingsFormProps {
   webhookUrl: string;
   whopWebhookUrl: string;
+  paystackWebhookUrl: string;
   isSuperAdmin: boolean;
 }
 
-export function SettingsForm({ webhookUrl, whopWebhookUrl }: SettingsFormProps) {
+export function SettingsForm({ webhookUrl, whopWebhookUrl, paystackWebhookUrl }: SettingsFormProps) {
   const [secretKey, setSecretKey] = useState("");
   const [publishableKey, setPublishableKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [whopApiKey, setWhopApiKey] = useState("");
   const [whopCompanyId, setWhopCompanyId] = useState("");
   const [whopWebhookSecret, setWhopWebhookSecret] = useState("");
+  const [paystackSecretKey, setPaystackSecretKey] = useState("");
+  const [paystackCopied, setPaystackCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -38,6 +41,7 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl }: SettingsFormProps) 
           setWhopApiKey(data.whop_api_key || "");
           setWhopCompanyId(data.whop_company_id || "");
           setWhopWebhookSecret(data.whop_webhook_secret || "");
+          setPaystackSecretKey(data.paystack_secret_key || "");
         }
       })
       .catch(() => {});
@@ -58,6 +62,7 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl }: SettingsFormProps) 
           whop_api_key: whopApiKey,
           whop_company_id: whopCompanyId,
           whop_webhook_secret: whopWebhookSecret,
+          paystack_secret_key: paystackSecretKey,
         }),
       });
 
@@ -71,6 +76,7 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl }: SettingsFormProps) 
       setWebhookSecret(saved.stripe_webhook_secret || "");
       setWhopApiKey(saved.whop_api_key || "");
       setWhopWebhookSecret(saved.whop_webhook_secret || "");
+      setPaystackSecretKey(saved.paystack_secret_key || "");
       setFeedback({ type: "success", message: "Configurações salvas!" });
     } catch (err) {
       setFeedback({
@@ -192,6 +198,47 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl }: SettingsFormProps) 
             className="shrink-0 text-xs rounded-lg border border-gray-200 px-3 py-2 hover:bg-gray-50 transition-colors"
           >
             {whopCopied ? "Copiado!" : "Copiar"}
+          </button>
+        </div>
+      </Card>
+
+      <Card>
+        <h2 className="text-base font-semibold mb-1">Chave Paystack</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Em{" "}
+          <span className="font-medium">Paystack → Settings → API Keys &amp; Webhooks</span>.
+          Use a <span className="font-mono text-xs">sk_test_</span> para testar e a{" "}
+          <span className="font-mono text-xs">sk_live_</span> para vender de verdade.
+        </p>
+        <Input
+          label="Secret Key"
+          type="password"
+          value={paystackSecretKey}
+          onChange={(e) => setPaystackSecretKey(e.target.value)}
+          placeholder="sk_live_..."
+        />
+      </Card>
+
+      <Card>
+        <h2 className="text-base font-semibold mb-1">URL do Webhook (Paystack)</h2>
+        <p className="text-sm text-gray-500 mb-3">
+          Cole esta URL no campo{" "}
+          <span className="font-medium">Webhook URL</span> da mesma página (Settings → API Keys
+          &amp; Webhooks) e salve. Não precisa escolher eventos: a Paystack envia todos.
+        </p>
+        <div className="flex items-center gap-2">
+          <code className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 break-all text-gray-700">
+            {paystackWebhookUrl}
+          </code>
+          <button
+            onClick={async () => {
+              await navigator.clipboard.writeText(paystackWebhookUrl);
+              setPaystackCopied(true);
+              setTimeout(() => setPaystackCopied(false), 2000);
+            }}
+            className="shrink-0 text-xs rounded-lg border border-gray-200 px-3 py-2 hover:bg-gray-50 transition-colors"
+          >
+            {paystackCopied ? "Copiado!" : "Copiar"}
           </button>
         </div>
       </Card>

@@ -47,10 +47,11 @@ interface UpdateProductBody {
   stripe_publishable_key?: string | null;
   stripe_webhook_secret?: string | null;
   exit_intent_offer_id?: string | null;
-  payment_provider?: "stripe" | "whop";
+  payment_provider?: "stripe" | "whop" | "paystack";
   whop_api_key?: string | null;
   whop_company_id?: string | null;
   whop_webhook_secret?: string | null;
+  paystack_secret_key?: string | null;
   order_bumps?: (Omit<OrderBumpInsert, "product_id"> & { id?: string })[];
   trackers?: (Omit<ProductTrackerInsert, "product_id"> & { id?: string })[];
 }
@@ -122,6 +123,8 @@ export async function PUT(
       productUpdates.whop_company_id = body.whop_company_id;
     if (body.whop_webhook_secret !== undefined)
       productUpdates.whop_webhook_secret = body.whop_webhook_secret;
+    if (body.paystack_secret_key !== undefined)
+      productUpdates.paystack_secret_key = body.paystack_secret_key;
 
     const product = await updateProduct(id, productUpdates);
 

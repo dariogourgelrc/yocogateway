@@ -24,6 +24,9 @@ export async function GET(request: NextRequest) {
         whop_webhook_secret: settings.whop_webhook_secret
           ? maskKey(settings.whop_webhook_secret)
           : "",
+        paystack_secret_key: settings.paystack_secret_key
+          ? maskKey(settings.paystack_secret_key)
+          : "",
       });
     }
 
@@ -63,6 +66,9 @@ export async function PUT(request: NextRequest) {
     if (body.whop_webhook_secret && !body.whop_webhook_secret.includes("•")) {
       updates.whop_webhook_secret = body.whop_webhook_secret;
     }
+    if (body.paystack_secret_key && !body.paystack_secret_key.includes("•")) {
+      updates.paystack_secret_key = body.paystack_secret_key;
+    }
 
     // Merge with existing settings so masked fields aren't overwritten
     const existing = await getUserSettings(user.id);
@@ -76,6 +82,8 @@ export async function PUT(request: NextRequest) {
       whop_company_id: updates.whop_company_id ?? existing?.whop_company_id ?? "",
       whop_webhook_secret:
         updates.whop_webhook_secret ?? existing?.whop_webhook_secret ?? "",
+      paystack_secret_key:
+        updates.paystack_secret_key ?? existing?.paystack_secret_key ?? "",
     };
 
     const saved = await upsertUserSettings(user.id, merged);
@@ -89,6 +97,9 @@ export async function PUT(request: NextRequest) {
       whop_api_key: saved.whop_api_key ? maskKey(saved.whop_api_key) : "",
       whop_webhook_secret: saved.whop_webhook_secret
         ? maskKey(saved.whop_webhook_secret)
+        : "",
+      paystack_secret_key: saved.paystack_secret_key
+        ? maskKey(saved.paystack_secret_key)
         : "",
     });
   } catch (err) {

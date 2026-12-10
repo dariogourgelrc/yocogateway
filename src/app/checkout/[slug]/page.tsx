@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
-import { getProductBySlug } from "@/lib/db/products";
+import { getProductBySlug, withoutSecrets } from "@/lib/db/products";
 import { getOrderById } from "@/lib/db/orders";
 import { getOfferById } from "@/lib/db/product-offers";
 import { CheckoutPage } from "@/components/checkout/checkout-page";
@@ -64,7 +64,8 @@ export default async function CheckoutPageRoute({
 
   let product;
   try {
-    product = await getProductBySlug(slug);
+    // Never ship payment credentials to the browser
+    product = withoutSecrets(await getProductBySlug(slug));
   } catch {
     notFound();
   }

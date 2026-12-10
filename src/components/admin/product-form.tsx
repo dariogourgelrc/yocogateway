@@ -91,7 +91,7 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
   const [stripeWebhookSecret, setStripeWebhookSecret] = useState(initialData?.stripe_webhook_secret || "");
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
-  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "whop">(
+  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "whop" | "paystack">(
     initialData?.payment_provider || "stripe"
   );
   const [customWhopEnabled, setCustomWhopEnabled] = useState(
@@ -101,6 +101,9 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
   const [whopCompanyId, setWhopCompanyId] = useState(initialData?.whop_company_id || "");
   const [whopWebhookSecret, setWhopWebhookSecret] = useState(initialData?.whop_webhook_secret || "");
   const [copiedWhopWebhook, setCopiedWhopWebhook] = useState(false);
+  const [customPaystackEnabled, setCustomPaystackEnabled] = useState(!!initialData?.paystack_secret_key);
+  const [paystackSecretKey, setPaystackSecretKey] = useState(initialData?.paystack_secret_key || "");
+  const [copiedPaystackWebhook, setCopiedPaystackWebhook] = useState(false);
 
   const [orderBumps, setOrderBumps] = useState<OrderBumpData[]>(
     initialData?.order_bumps?.map((b) => ({
@@ -193,6 +196,7 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
       whop_api_key: customWhopEnabled ? whopApiKey || null : null,
       whop_company_id: customWhopEnabled ? whopCompanyId || null : null,
       whop_webhook_secret: customWhopEnabled ? whopWebhookSecret || null : null,
+      paystack_secret_key: customPaystackEnabled ? paystackSecretKey || null : null,
       order_bumps: orderBumps.map((b) => ({
         ...b,
         price: Math.round(parseFloat(b.price as unknown as string || "0") * 100),
@@ -299,7 +303,24 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
             >
               Whop
             </button>
+            <button
+              type="button"
+              onClick={() => setPaymentProvider("paystack")}
+              className={`flex-1 rounded-lg border-2 py-3 text-sm font-medium transition-colors ${
+                paymentProvider === "paystack"
+                  ? "border-black bg-black text-white"
+                  : "border-gray-200 text-gray-600 hover:border-gray-400"
+              }`}
+            >
+              Paystack
+            </button>
           </div>
+          {paymentProvider === "paystack" && (
+            <p className="mt-3 text-xs text-gray-500">
+              Paystack cobra em ZAR (preços em NAD são cobrados no mesmo valor em ZAR, paridade 1:1).
+              BWP e EUR não são suportados pela Paystack.
+            </p>
+          )}
         </Card>
       )}
 
@@ -643,6 +664,65 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
                     className="shrink-0 text-xs rounded-lg border border-gray-200 px-3 py-2 hover:bg-gray-50 transition-colors"
                   >
                     {copiedWhopWebhook ? "Copied!" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Custom Paystack Account — edit mode only */}
+      {mode === "edit" && initialData && (
+        <Card>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-lg font-semibold">Custom Paystack Account</h2>
+              <p className="text-sm text-gray-500 mt-0.5">
+                Override the account-level Paystack key for this product only.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={customPaystackEnabled}
+                onChange={(e) => setCustomPaystackEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-black focus:ring-black"
+              />
+              <span className="text-sm font-medium text-gray-700">Enable</span>
+            </label>
+          </div>
+
+          {customPaystackEnabled && (
+            <div className="space-y-4 border-t border-gray-100 pt-4">
+              <Input
+                label="Secret Key"
+                type="password"
+                value={paystackSecretKey}
+                onChange={(e) => setPaystackSecretKey(e.target.value)}
+                placeholder="sk_live_..."
+              />
+              <div>
+                <p className="text-xs font-medium text-gray-600 mb-1">Webhook URL</p>
+                <p className="text-xs text-gray-500 mb-2">
+                  Paste this in your Paystack dashboard under{" "}
+                  <span className="font-medium">Settings → API Keys &amp; Webhooks → Webhook URL</span>.
+                  It&apos;s the same URL for every product.
+                </p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 break-all text-gray-700">
+                    {(process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : ""))}/api/webhooks/paystack
+                  </code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(`${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/api/webhooks/paystack`);
+                      setCopiedPaystackWebhook(true);
+                      setTimeout(() => setCopiedPaystackWebhook(false), 2000);
+                    }}
+                    className="shrink-0 text-xs rounded-lg border border-gray-200 px-3 py-2 hover:bg-gray-50 transition-colors"
+                  >
+                    {copiedPaystackWebhook ? "Copied!" : "Copy"}
                   </button>
                 </div>
               </div>

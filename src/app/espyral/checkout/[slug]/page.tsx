@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
-import { getProductBySlug } from '@/lib/db/products';
+import { getProductBySlug, withoutSecrets } from '@/lib/db/products';
 import { EspyralCheckoutPage } from '@/components/espyral/espyral-checkout-page';
 import type { Metadata } from 'next';
 
@@ -28,7 +28,8 @@ export default async function EspyralCheckoutRoute({
 
   let product;
   try {
-    product = await getProductBySlug(slug);
+    // Never ship payment credentials to the browser
+    product = withoutSecrets(await getProductBySlug(slug));
   } catch {
     notFound();
   }

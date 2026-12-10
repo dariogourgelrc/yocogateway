@@ -606,3 +606,71 @@ The standalone tooling from before still works independently of any product, use
 ### 13.8. Webhook signature verification
 
 `src/lib/whop/verify-webhook.ts` implements the Standard Webhooks HMAC-SHA256 check directly (Node `crypto`, no SDK dependency) against whichever secret is passed in — the per-user or per-product secret for the real routes, or `WHOP_WEBHOOK_SECRET` for the isolated test route. A 401 means the signature didn't match — double check the secret was copied exactly (including the `whsec_` prefix) and that the tunnel URL registered in Whop matches the one currently running.
+
+---
+
+## 14. Paystack Integration
+
+Paystack is the third payment provider, next to Stripe and Whop. On a product's edit page, **Provedor de Pagamento** now has a **Paystack** option. Keys resolve the same way as the other providers: a per-product override (the **Custom Paystack Account** card) wins over the account-level key in **Admin → Configurações**.
+
+**How the checkout works:** the buyer fills in their details as usual and clicks **Complete purchase**. The server creates the transaction with Paystack (`POST /transaction/initialize`), and the browser opens **Paystack's own payment popup** (`@paystack/inline-js`, `resumeTransaction(access_code)`). The secret key never reaches the browser. The popup offers whichever channels the Paystack account has turned on (card, EFT, Apple Pay, etc.). The popup checkout from `public/embed.js` (EMBED.md) works too: Paystack's popup opens inside it.
+
+**Payment confirmation happens in two places, and neither trusts the browser:**
+1. When the popup reports success, the page calls `/api/payment-callback`. For Paystack orders, the callback first asks Paystack (`GET /transaction/verify/:reference`) whether the transaction succeeded **with the right amount and currency**. It only marks the order paid and sends the email/WhatsApp/UTMify after that check passes. Otherwise it returns 402.
+2. The webhook (`POST /api/webhooks/paystack`) is the durable confirmation. It also fires the server trackers (UTMify, Facebook CAPI).
+
+The **order id is the Paystack reference**. You can paste a reference from the Paystack dashboard into the orders table and find the order.
+
+### 14.1. Run the migration first
+
+Run `supabase/migrations/007_add_paystack_payment_provider.sql` in the Supabase SQL Editor (same steps as Section 2.2). It allows `'paystack'` in `products.payment_provider` and adds the `paystack_secret_key` columns. Saving a product with Paystack selected fails until the migration has run.
+
+### 14.2. Get the secret key
+
+Paystack dashboard → **Settings → API Keys & Webhooks**. Copy the **Secret Key**:
+- `sk_test_...` for **Test Mode**. Paystack's test cards work, and no real money moves.
+- `sk_live_...` to sell for real. The account must be activated (business verified) first.
+
+Only the secret key is needed. The public key isn't used, because the popup opens with the `access_code` the server creates.
+
+### 14.3. Configure the key
+
+- **Account-level** (used by every product on Paystack without its own override): **Admin → Configurações → Chave Paystack**.
+- **Per-product override**: on the product's edit page, select **Paystack** under Provedor de Pagamento, enable **Custom Paystack Account**, and paste that product's secret key.
+
+### 14.4. Register the webhook
+
+Paystack has **one webhook URL per account** (one for Test Mode and one for Live Mode), so the platform uses **one URL for everything**:
+
+```
+https://<your-domain>/api/webhooks/paystack
+```
+
+Paste it into **Settings → API Keys & Webhooks → Webhook URL** (Test and/or Live) and save. No events need to be picked, because Paystack sends all of them. The route ignores everything except `charge.success`.
+
+How the route verifies a webhook: Paystack signs each one with the account's **secret key** (`x-paystack-signature` = HMAC-SHA512 of the raw body), so there's no separate webhook secret to copy. The route reads the `reference`, finds the order, picks the secret key that created it (product override or account-level), and checks the signature before acting on anything. A signature that doesn't match returns 401. A reference that doesn't belong to this platform gets a 200, because the same Paystack account may be used elsewhere and a 200 stops Paystack from retrying.
+
+For local testing, the webhook needs a public URL. Use a tunnel, exactly as in Section 13.5. The popup itself works on localhost without a tunnel.
+
+### 14.5. Currencies
+
+Paystack charges in the currency the merchant account supports. For a South African account that's **ZAR**. USD is only available in some countries.
+- **ZAR**: charged as is.
+- **NAD**: charged as **the same amount in ZAR** (1:1 peg), because Paystack has no NAD. Namibian buyers see N$ on the checkout and R in the Paystack popup, for the same value.
+- **BWP / EUR**: not supported by Paystack. Checkout returns a clear "not supported by Paystack" error. Don't put Paystack on products that sell in those currencies.
+
+Amounts go to Paystack in cents (the subunit), which is how prices are already stored.
+
+### 14.6. Test the flow
+
+1. With an `sk_test_` key configured, open `/checkout/<slug>` for a product with Paystack active.
+2. Fill in the buyer details and click **Complete purchase**. The Paystack popup opens.
+3. Pay with one of Paystack's [test cards](https://paystack.com/docs/payments/test-payments/).
+4. The popup closes, `/api/payment-callback` verifies the transaction, and the page moves on to the success or upsell page.
+5. In the Paystack dashboard (Test Mode), the transaction's reference is the order id. The order in Supabase shows `paid`.
+
+If the buyer closes the popup, the button comes back with "Payment cancelled" and clicking it reopens **the same** Paystack transaction (no duplicate order).
+
+### 14.7. Out of scope
+
+Like Whop, the Espyral storefront checkout (`/api/espyral/checkout`) still always uses Stripe. Only the main product checkout respects `payment_provider`.

@@ -37,6 +37,7 @@ export async function upsertUserSettings(
     whop_api_key: updates.whop_api_key ?? "",
     whop_company_id: updates.whop_company_id ?? "",
     whop_webhook_secret: updates.whop_webhook_secret ?? "",
+    paystack_secret_key: updates.paystack_secret_key ?? "",
   };
 
   const { data, error } = await supabase

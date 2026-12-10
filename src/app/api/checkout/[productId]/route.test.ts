@@ -110,6 +110,15 @@ jest.mock("@/lib/whop/create-session", () => ({
   resolveWhopCurrency: jest.fn((currency: string) => currency.toLowerCase()),
 }));
 
+jest.mock("@/lib/paystack/client", () => ({
+  ...jest.requireActual("@/lib/paystack/client"),
+  initializeTransaction: jest.fn(),
+}));
+
+jest.mock("@/lib/paystack/credentials", () => ({
+  getPaystackSecretKey: jest.fn().mockResolvedValue("sk_test_paystack"),
+}));
+
 jest.mock("@/lib/trackers/server-registry", () => ({
   fireServerTrackers: jest.fn().mockResolvedValue(undefined),
 }));
@@ -128,6 +137,8 @@ import { POST } from "./route";
 import { createOrder } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
 import { createStripeSession } from "@/lib/stripe/create-session";
+import { initializeTransaction } from "@/lib/paystack/client";
+import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 
 function makeRequest(body: Record<string, unknown>): NextRequest {
   return new NextRequest("http://localhost:3000/api/checkout/prod-1", {
@@ -305,6 +316,53 @@ describe("POST /api/checkout/[productId]", () => {
       params: notFoundParams,
     });
     expect(res.status).toBe(500);
+  });
+
+  // --- Paystack ---
+  describe("with Paystack as the provider", () => {
+    beforeEach(() => {
+      (getProductById as jest.Mock).mockResolvedValue({ ...mockProduct, payment_provider: "paystack" });
+      (initializeTransaction as jest.Mock).mockResolvedValue({
+        authorization_url: "https://checkout.paystack.com/abc",
+        access_code: "access-abc",
+        reference: "order-1",
+      });
+    });
+
+    it("initializes a Paystack transaction and returns the access code", async () => {
+      const res = await POST(makeRequest(validBody), { params });
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({
+        order_id: "order-1",
+        provider: "paystack",
+        paystack_access_code: "access-abc",
+        paystack_reference: "order-1",
+      });
+      expect(createStripeSession).not.toHaveBeenCalled();
+    });
+
+    it("uses the order id as reference and charges NAD as ZAR in cents", async () => {
+      await POST(makeRequest(validBody), { params });
+
+      expect(initializeTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          secretKey: "sk_test_paystack",
+          email: "john@example.com",
+          amountInCents: 5000,
+          currency: "ZAR",
+          reference: "order-1",
+        })
+      );
+    });
+
+    it("returns 500 when no Paystack key is configured", async () => {
+      (getPaystackSecretKey as jest.Mock).mockResolvedValueOnce(null);
+      const res = await POST(makeRequest(validBody), { params });
+      expect(res.status).toBe(500);
+      expect(initializeTransaction).not.toHaveBeenCalled();
+    });
   });
 
   it("returns 500 when Stripe API fails", async () => {

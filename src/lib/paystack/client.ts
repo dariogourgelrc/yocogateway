@@ -1,0 +1,119 @@
+// Minimal Paystack REST client (https://paystack.com/docs/api/transaction/).
+// Plain fetch, no SDK — same self-contained style as src/lib/whop/verify-webhook.ts.
+
+const PAYSTACK_API = "https://api.paystack.co";
+
+// Currencies a Paystack merchant can be enabled for. Which ones actually work
+// depends on the merchant's country (a South African account charges ZAR;
+// USD only for some markets) — Paystack rejects the rest with a clear error.
+export type PaystackCurrency = "ZAR" | "NGN" | "GHS" | "KES" | "USD" | "XOF" | "EGP" | "RWF";
+
+const SUPPORTED_CURRENCIES: PaystackCurrency[] = ["ZAR", "NGN", "GHS", "KES", "USD", "XOF", "EGP", "RWF"];
+
+/**
+ * Maps the checkout currency to one Paystack can charge.
+ * NAD is pegged 1:1 to ZAR and Paystack has no NAD support, so Namibian prices
+ * are charged as the same amount in ZAR. Anything else unsupported (BWP, EUR)
+ * fails loudly instead of charging the wrong currency.
+ */
+export function resolvePaystackCurrency(currency: string): PaystackCurrency {
+  const normalized = currency.toUpperCase();
+  if (normalized === "NAD") return "ZAR";
+  if (!SUPPORTED_CURRENCIES.includes(normalized as PaystackCurrency)) {
+    throw new Error(`Currency ${currency} is not supported by Paystack`);
+  }
+  return normalized as PaystackCurrency;
+}
+
+interface PaystackResponse<T> {
+  status: boolean;
+  message: string;
+  data: T;
+}
+
+async function paystackRequest<T>(secretKey: string, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${PAYSTACK_API}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+      ...init?.headers,
+    },
+    cache: "no-store",
+  });
+
+  let body: PaystackResponse<T> | null = null;
+  try {
+    body = (await res.json()) as PaystackResponse<T>;
+  } catch {
+    // non-JSON error page
+  }
+
+  if (!res.ok || !body?.status) {
+    throw new Error(`Paystack ${path.split("?")[0]} failed: ${body?.message || res.statusText}`);
+  }
+  return body.data;
+}
+
+interface InitializeParams {
+  secretKey: string;
+  email: string;
+  amountInCents: number; // Paystack wants the currency subunit (cents for ZAR)
+  currency: PaystackCurrency;
+  reference: string; // our order id — unique per transaction
+  metadata?: Record<string, unknown>;
+}
+
+export interface PaystackInitializeResult {
+  authorization_url: string;
+  access_code: string;
+  reference: string;
+}
+
+/**
+ * Creates the transaction server-side. The browser then opens Paystack's popup
+ * with `access_code` (InlineJS resumeTransaction) — the secret key never leaves the server.
+ * No callback_url on purpose: with one set, Popup redirects instead of calling onSuccess.
+ */
+export function initializeTransaction(params: InitializeParams): Promise<PaystackInitializeResult> {
+  return paystackRequest<PaystackInitializeResult>(params.secretKey, "/transaction/initialize", {
+    method: "POST",
+    body: JSON.stringify({
+      email: params.email,
+      amount: params.amountInCents,
+      currency: params.currency,
+      reference: params.reference,
+      metadata: params.metadata,
+    }),
+  });
+}
+
+export interface PaystackTransaction {
+  id: number;
+  status: "success" | "failed" | "abandoned" | "ongoing" | "pending" | "processing" | "queued" | "reversed";
+  reference: string;
+  amount: number; // subunit
+  currency: string;
+  gateway_response: string;
+  paid_at: string | null;
+  metadata: Record<string, unknown> | string | null;
+}
+
+export function verifyTransaction(secretKey: string, reference: string): Promise<PaystackTransaction> {
+  return paystackRequest<PaystackTransaction>(
+    secretKey,
+    `/transaction/verify/${encodeURIComponent(reference)}`
+  );
+}
+
+/** True when Paystack's record matches what the order should have charged. */
+export function isTransactionPaidFor(
+  tx: Pick<PaystackTransaction, "status" | "amount" | "currency">,
+  order: { total_amount: number; currency: string }
+): boolean {
+  return (
+    tx.status === "success" &&
+    tx.amount === order.total_amount &&
+    tx.currency.toUpperCase() === resolvePaystackCurrency(order.currency)
+  );
+}

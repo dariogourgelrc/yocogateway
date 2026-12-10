@@ -12,6 +12,23 @@ export interface ResolvedProduct extends ProductWithBumpsAndTrackers {
   activeOffer?: ProductOffer;
 }
 
+/**
+ * Removes payment credentials before a product is handed to a client component.
+ * Everything passed as a prop to a "use client" component is serialized into the
+ * public page HTML — secret keys must never be in it. Publishable keys are public.
+ */
+export function withoutSecrets<T extends Product>(product: T): T {
+  return {
+    ...product,
+    stripe_secret_key: null,
+    stripe_webhook_secret: null,
+    whop_api_key: null,
+    whop_company_id: null,
+    whop_webhook_secret: null,
+    paystack_secret_key: null,
+  };
+}
+
 export async function getProductBySlug(
   slug: string
 ): Promise<ResolvedProduct> {

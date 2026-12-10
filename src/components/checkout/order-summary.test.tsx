@@ -33,6 +33,7 @@ const mockProduct: Product = {
   whop_api_key: null,
   whop_company_id: null,
   whop_webhook_secret: null,
+  paystack_secret_key: null,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };
