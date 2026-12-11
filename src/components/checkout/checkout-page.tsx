@@ -196,7 +196,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
   }, [tracker, product, total]);
 
   const handlePaymentSuccess = useCallback(
-    (orderId: string) => {
+    (orderId: string, redirectUrl?: string) => {
       setPaymentStatus("success");
 
       tracker.purchase({
@@ -208,7 +208,10 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
       });
 
       setTimeout(() => {
-        if (product.upsell_url) {
+        // Server-chosen destination carries the one-click upsell token
+        if (redirectUrl) {
+          window.location.href = redirectUrl;
+        } else if (product.upsell_url) {
           window.location.href = product.upsell_url;
         } else {
           router.push(`/checkout/${product.slug}/success?lang=${language}&order_id=${orderId}`);

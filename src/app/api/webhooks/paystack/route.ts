@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fulfillPaidOrder } from "@/lib/orders/fulfill";
 import { verifyPaystackSignature, type PaystackWebhookEvent } from "@/lib/paystack/verify-webhook";
 import { isTransactionPaidFor } from "@/lib/paystack/client";
 import { getPaystackSecretKey } from "@/lib/paystack/credentials";
-import { getOrderById, getOrderByPaymentId, updateOrderStatus } from "@/lib/db/orders";
+import { getOrderById, getOrderByPaymentId, updateOrderFields } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
 import { getProductTrackers } from "@/lib/db/product-trackers";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
@@ -32,8 +33,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
-    // Our order id is the Paystack reference (see /api/checkout/[productId])
-    const order = (await getOrderByPaymentId(reference)) ?? (await getOrderById(reference).catch(() => null));
+    // Our order id is the Paystack reference (see /api/checkout/[productId]); upsell
+    // attempts use "<order id>-<suffix>" and carry the order id in metadata.
+    const metadata =
+      event.data.metadata && typeof event.data.metadata === "object" ? event.data.metadata : {};
+    const metaOrderId = typeof metadata.order_id === "string" ? metadata.order_id : null;
+    const order =
+      (await getOrderByPaymentId(reference)) ??
+      (await getOrderById(reference).catch(() => null)) ??
+      (metaOrderId ? await getOrderById(metaOrderId).catch(() => null) : null);
     if (!order) {
       // Same Paystack account may be used outside this platform — acknowledge so it doesn't retry
       return NextResponse.json({ received: true, ignored: "unknown reference" });
@@ -62,9 +70,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true, ignored: "amount mismatch" });
     }
 
-    if (order.status !== "paid") {
-      await updateOrderStatus(order.id, "paid");
+    // Save the card for one-click upsells if the payment-callback didn't get to it
+    const auth = event.data.authorization;
+    if (auth?.authorization_code && !order.payment_authorization_code) {
+      await updateOrderFields(order.id, {
+        payment_authorization_code: auth.authorization_code,
+        payment_authorization_reusable: !!auth.reusable,
+      }).catch((err) => console.error("Paystack webhook: saving authorization failed:", err));
     }
+
+    // Mark paid + buyer email/WhatsApp, unless payment-callback already did
+    await fulfillPaidOrder(order, product, [], { utmify: false });
 
     const trackers = await getProductTrackers(order.product_id);
     await fireServerTrackers("orderPaid", order, trackers).catch((err) =>

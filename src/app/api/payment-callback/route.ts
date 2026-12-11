@@ -1,26 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrderById, updateOrderStatus } from "@/lib/db/orders";
+import { getOrderById, updateOrderFields } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
 import { getProductTrackers } from "@/lib/db/product-trackers";
-import { fireServerTrackers } from "@/lib/trackers/server-registry";
-import { sendConfirmationEmail } from "@/lib/notifications/email";
-import { sendWhatsAppConfirmation } from "@/lib/notifications/whatsapp";
-import { sendSaleNotification } from "@/lib/notifications/sale-alert";
-import { verifyTransaction, isTransactionPaidFor } from "@/lib/paystack/client";
-import { getPaystackSecretKey } from "@/lib/paystack/credentials";
+import { verifyOrderPayment } from "@/lib/payments/verify-order-payment";
+import { fulfillPaidOrder } from "@/lib/orders/fulfill";
+import { issueUpsellToken, withUpsellToken } from "@/lib/upsell/token";
 import type { OrderWithItems } from "@/lib/supabase/types";
 
 /**
- * Stripe redirects here after payment; the Whop and Paystack embeds call it from the browser.
- * Handles: mark paid → UTMify → email → WhatsApp → pixel Purchase → redirect.
+ * Stripe redirects here after payment; the Whop and Paystack embeds call it from
+ * the browser with `format=json`.
+ *
+ * Handles: verify with the provider → mark paid → UTMify / email / WhatsApp
+ * (once, see fulfillPaidOrder) → save Paystack card for one-click upsells →
+ * upsell token → pixel Purchase → redirect.
  */
 export async function GET(request: NextRequest) {
-  const orderId = request.nextUrl.searchParams.get("order_id");
-  const redirectTo = request.nextUrl.searchParams.get("redirect_to");
+  const params = request.nextUrl.searchParams;
+  const orderId = params.get("order_id");
+  const json = params.get("format") === "json";
   // Set when the checkout ran inside the popup iframe (public/embed.js)
-  const embed = request.nextUrl.searchParams.get("embed") === "1";
+  const embed = params.get("embed") === "1";
+  const stripeSessionId = params.get("session_id");
+  let redirectTo = params.get("redirect_to");
 
-  if (!orderId || !redirectTo) {
+  if (!orderId || (!redirectTo && !json)) {
     return NextResponse.json(
       { error: "Missing order_id or redirect_to" },
       { status: 400 }
@@ -30,73 +34,83 @@ export async function GET(request: NextRequest) {
   let processedOrder: OrderWithItems | null = null;
   let fbPixelIds: string[] = [];
   let productName = "";
+  let upsellToken: string | null = null;
+
+  const order = await getOrderById(orderId).catch(() => null);
+  if (!order) {
+    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  const [product, trackers] = await Promise.all([
+    getProductById(order.product_id).catch(() => null),
+    getProductTrackers(order.product_id),
+  ]);
+
+  // Browser-driven calls decide the destination server-side (never trust the page)
+  if (json || !redirectTo) {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin;
+    const lang = params.get("lang") || product?.checkout_language || "en";
+    redirectTo =
+      product?.upsell_url ||
+      `${appUrl}/checkout/${product?.slug}/success?lang=${lang}&order_id=${order.id}`;
+  }
+
+  // Reaching this URL is not proof of payment — ask the provider first.
+  if (order.status !== "paid") {
+    if (!product) {
+      return NextResponse.json({ error: "Payment not confirmed" }, { status: 402 });
+    }
+    let verified = false;
+    try {
+      // A Stripe session id means a Stripe checkout (the Espyral store always uses
+      // Stripe, whatever provider the product has selected)
+      const verifyAs = stripeSessionId ? { ...product, payment_provider: "stripe" as const } : product;
+      const result = await verifyOrderPayment(order, verifyAs, { stripeSessionId });
+      verified = result.paid;
+      if (verified && result.authorization?.authorization_code) {
+        await updateOrderFields(order.id, {
+          payment_authorization_code: result.authorization.authorization_code,
+          payment_authorization_reusable: !!result.authorization.reusable,
+        }).catch((err) => console.error("payment-callback: saving authorization failed:", err));
+      }
+    } catch (err) {
+      console.error("payment-callback: payment verification failed:", err);
+    }
+    if (!verified) {
+      if (json) {
+        return NextResponse.json({ error: "Payment not confirmed" }, { status: 402 });
+      }
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin;
+      return NextResponse.redirect(`${appUrl}/checkout/${product.slug}/cancel`);
+    }
+  }
 
   try {
-    const order = await getOrderById(orderId);
+    processedOrder = order;
+    productName = product?.name || "";
 
-    if (order) {
-      const [product, trackers] = await Promise.all([
-        getProductById(order.product_id),
-        getProductTrackers(order.product_id),
-      ]);
+    // Client-side Facebook pixel IDs — fired via HTML below before redirecting
+    fbPixelIds = trackers
+      .filter((t) => t.type === "facebook" && t.side === "client")
+      .map((t) => t.tracker_id);
 
-      // Paystack: the browser's onSuccess is not proof of payment — confirm with
-      // Paystack's API (status, amount, currency) before marking the order paid.
-      if (product?.payment_provider === "paystack" && order.status !== "paid") {
-        let confirmed = false;
-        try {
-          const secretKey = await getPaystackSecretKey(product);
-          if (secretKey) {
-            const tx = await verifyTransaction(secretKey, order.yoco_payment_id || order.id);
-            confirmed = isTransactionPaidFor(tx, order);
-          }
-        } catch (err) {
-          console.error("payment-callback: Paystack verification failed:", err);
-        }
-        if (!confirmed) {
-          return NextResponse.json({ error: "Payment not confirmed" }, { status: 402 });
-        }
-      }
+    // Mark paid + UTMify + email/WhatsApp — only if a webhook hasn't already.
+    // Facebook CAPI fires only from the webhooks to avoid FB double-counting.
+    await fulfillPaidOrder(order, product, trackers, { utmify: true });
 
-      processedOrder = order;
-
-      if (order.status !== "paid") {
-        await updateOrderStatus(order.id, "paid");
-      }
-
-      productName = product?.name || "";
-
-      // Client-side Facebook pixel IDs — fired via HTML below before redirecting
-      fbPixelIds = trackers
-        .filter((t) => t.type === "facebook" && t.side === "client")
-        .map((t) => t.tracker_id);
-
-      // UTMify fires here (guaranteed — payment-callback always runs after Stripe redirect).
-      // Facebook CAPI fires only from the Stripe webhook to avoid FB double-counting.
-      const utmifyTrackers = trackers.filter((t) => t.type === "utmify");
-      if (utmifyTrackers.length > 0) {
-        await fireServerTrackers("orderPaid", order, utmifyTrackers).catch((err) =>
-          console.error("payment-callback: UTMify failed:", err)
-        );
-      }
-
-      await Promise.allSettled([
-        sendConfirmationEmail(order, product),
-        sendWhatsAppConfirmation(order, product),
-        sendSaleNotification(order, product),
-      ]).catch((err) =>
-        console.error("payment-callback: notification failed:", err)
-      );
+    // One-click upsell: the upsell page gets a short-lived token identifying this buyer
+    if (product?.upsell_url && redirectTo === product.upsell_url) {
+      upsellToken = await issueUpsellToken(order);
     }
   } catch (err) {
     console.error("payment-callback: error processing order:", err);
   }
 
   // Build final URL with buyer prefill + UTM carry-forward
-  let finalUrl = redirectTo;
+  let finalUrl = redirectTo!;
   if (processedOrder) {
     try {
-      const url = new URL(redirectTo);
+      const url = new URL(finalUrl);
       url.searchParams.set("prefill_name", processedOrder.buyer_name);
       url.searchParams.set("prefill_email", processedOrder.buyer_email);
       url.searchParams.set("prefill_phone", processedOrder.buyer_phone);
@@ -110,6 +124,11 @@ export async function GET(request: NextRequest) {
     } catch {
       // ignore — redirect without prefill
     }
+  }
+  if (upsellToken) finalUrl = withUpsellToken(finalUrl, upsellToken);
+
+  if (json) {
+    return NextResponse.json({ ok: true, order_id: order.id, redirect_url: finalUrl });
   }
 
   // Fire browser-side Facebook pixel Purchase before redirecting.

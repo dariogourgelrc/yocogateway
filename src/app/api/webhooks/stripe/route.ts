@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fulfillPaidOrder } from "@/lib/orders/fulfill";
 import { constructStripeEvent } from "@/lib/stripe/verify-webhook";
-import { getOrderByPaymentId, updateOrderStatus } from "@/lib/db/orders";
+import { getOrderByPaymentId } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
 import { getProductTrackers } from "@/lib/db/product-trackers";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
@@ -35,9 +36,8 @@ export async function POST(request: NextRequest) {
     }
 
     // Update order status (idempotent — may already be "paid" from payment-callback)
-    if (order.status !== "paid") {
-      await updateOrderStatus(order.id, "paid");
-    }
+    // Mark paid + buyer email/WhatsApp, unless payment-callback already did
+    await fulfillPaidOrder(order, await getProductById(order.product_id).catch(() => null), [], { utmify: false });
 
     // Fetch product and trackers for notifications + server tracking
     const product = await getProductById(order.product_id);
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       console.error("Server tracker onOrderPaid failed:", err)
     );
 
-    // Notifications are handled by payment-callback (webhook is backup for status + UTMify only)
+    // Buyer notifications: sent by whichever of payment-callback / this webhook marked the order paid
 
     return NextResponse.json({ received: true, order_id: order.id });
   } catch (err) {

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fulfillPaidOrder } from "@/lib/orders/fulfill";
+import { getProductById } from "@/lib/db/products";
 import Stripe from "stripe";
 import { createServerClient } from "@/lib/supabase/server";
-import { getOrderByPaymentId, updateOrderStatus } from "@/lib/db/orders";
+import { getOrderByPaymentId } from "@/lib/db/orders";
 import { getProductTrackers } from "@/lib/db/product-trackers";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
 
@@ -59,9 +61,8 @@ export async function POST(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    if (order.status !== "paid") {
-      await updateOrderStatus(order.id, "paid");
-    }
+    // Mark paid + buyer email/WhatsApp, unless payment-callback already did
+    await fulfillPaidOrder(order, await getProductById(order.product_id).catch(() => null), [], { utmify: false });
 
     const trackers = await getProductTrackers(order.product_id);
     await fireServerTrackers("orderPaid", order, trackers).catch((err) =>

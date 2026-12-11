@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fulfillPaidOrder } from "@/lib/orders/fulfill";
 import Stripe from "stripe";
 import { getUserSettings } from "@/lib/db/user-settings";
-import { getOrderByPaymentId, updateOrderStatus } from "@/lib/db/orders";
+import { getOrderByPaymentId } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
 import { getProductTrackers } from "@/lib/db/product-trackers";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
@@ -55,9 +56,8 @@ export async function POST(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    if (order.status !== "paid") {
-      await updateOrderStatus(order.id, "paid");
-    }
+    // Mark paid + buyer email/WhatsApp, unless payment-callback already did
+    await fulfillPaidOrder(order, await getProductById(order.product_id).catch(() => null), [], { utmify: false });
 
     const product = await getProductById(order.product_id);
     const trackers = await getProductTrackers(order.product_id);

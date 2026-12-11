@@ -105,6 +105,13 @@ export interface Order {
   currency: string;
   tracking_params: TrackingParams;
   shipping_address: ShippingAddress | null;
+  // One-click upsell (migration 008)
+  parent_order_id: string | null;
+  payment_authorization_code: string | null;
+  payment_authorization_reusable: boolean;
+  upsell_token: string | null;
+  upsell_token_expires_at: string | null;
+  charge_lock_until: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -147,7 +154,15 @@ export type ProductTrackerInsert = Omit<ProductTracker, "id" | "created_at">;
 export type ProductOfferInsert = Omit<ProductOffer, "id" | "created_at">;
 export type ProductOfferUpdate = Partial<Omit<ProductOfferInsert, "product_id">>;
 
-export type OrderInsert = Omit<Order, "id" | "created_at" | "updated_at">;
+type OrderUpsellFields =
+  | "parent_order_id"
+  | "payment_authorization_code"
+  | "payment_authorization_reusable"
+  | "upsell_token"
+  | "upsell_token_expires_at"
+  | "charge_lock_until";
+export type OrderInsert = Omit<Order, "id" | "created_at" | "updated_at" | OrderUpsellFields> &
+  Partial<Pick<Order, OrderUpsellFields>>;
 export type OrderItemInsert = Omit<OrderItem, "id" | "created_at">;
 
 // ============================================

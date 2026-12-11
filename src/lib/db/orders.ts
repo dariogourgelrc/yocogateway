@@ -80,6 +80,92 @@ export async function getOrderByPaymentId(
   return data as OrderWithItems;
 }
 
+/**
+ * Atomically flips a pending order to paid. Returns true only for the caller
+ * that made the change — that caller sends the email/WhatsApp, so the
+ * payment-callback and the webhooks can race without double notifications.
+ */
+export async function markOrderPaidIfPending(id: string): Promise<boolean> {
+  const supabase = createServerClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .update({ status: "paid" })
+    .eq("id", id)
+    .neq("status", "paid")
+    .select("id");
+
+  if (error) {
+    throw new Error(`Failed to mark order "${id}" paid: ${error.message}`);
+  }
+  return (data?.length ?? 0) > 0;
+}
+
+export async function updateOrderFields(
+  id: string,
+  fields: Partial<Omit<Order, "id" | "created_at" | "updated_at">>
+): Promise<void> {
+  const supabase = createServerClient();
+  const { error } = await supabase.from("orders").update(fields).eq("id", id);
+  if (error) {
+    throw new Error(`Failed to update order "${id}": ${error.message}`);
+  }
+}
+
+/** Order the upsell token belongs to, while the token is still valid. */
+export async function getOrderByUpsellToken(token: string): Promise<Order | null> {
+  const supabase = createServerClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*")
+    .eq("upsell_token", token)
+    .gt("upsell_token_expires_at", new Date().toISOString())
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch order by upsell token: ${error.message}`);
+  }
+  return data as Order | null;
+}
+
+export async function getUpsellOrder(parentOrderId: string, productId: string): Promise<Order | null> {
+  const supabase = createServerClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*")
+    .eq("parent_order_id", parentOrderId)
+    .eq("product_id", productId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch upsell order: ${error.message}`);
+  }
+  return data as Order | null;
+}
+
+/**
+ * Takes a short lock before charging an upsell order. Returns false when another
+ * request holds it (double click / two tabs) — that request must not charge.
+ */
+export async function acquireChargeLock(id: string, seconds = 60): Promise<boolean> {
+  const supabase = createServerClient();
+  const now = new Date();
+  const { data, error } = await supabase
+    .from("orders")
+    .update({ charge_lock_until: new Date(now.getTime() + seconds * 1000).toISOString() })
+    .eq("id", id)
+    .or(`charge_lock_until.is.null,charge_lock_until.lt.${now.toISOString()}`)
+    .select("id");
+
+  if (error) {
+    throw new Error(`Failed to lock order "${id}": ${error.message}`);
+  }
+  return (data?.length ?? 0) > 0;
+}
+
+export async function releaseChargeLock(id: string): Promise<void> {
+  await updateOrderFields(id, { charge_lock_until: null });
+}
+
 export interface RemarketingOrderRow extends Order {
   product_name: string;
   product_slug: string;

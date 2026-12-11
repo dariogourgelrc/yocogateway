@@ -32,7 +32,8 @@ interface StripePaymentProps {
   trackingParams: Record<string, unknown>;
   eventId: string;
   onPaymentStart: () => void;
-  onPaymentSuccess: (orderId: string) => void;
+  /** redirectUrl: where the server says to go next (upsell page with its token, or success) */
+  onPaymentSuccess: (orderId: string, redirectUrl?: string) => void;
   onPaymentFailure: (error: string) => void;
 }
 
@@ -68,47 +69,57 @@ export function StripePayment({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleWhopComplete = useCallback(
-    async (orderId: string) => {
-      // The webhook is the durable confirmation; this just mirrors what Stripe's
-      // return_url would trigger server-side (mark paid, send email/WhatsApp, UTMify)
-      // without navigating away, since the embed already completed in-page.
-      try {
-        await fetch(
-          `/api/payment-callback?order_id=${orderId}&redirect_to=${encodeURIComponent(window.location.href)}`
-        );
-      } catch {
-        // ignore — webhook still confirms the order
-      }
-      onPaymentSuccess(orderId);
-    },
-    [onPaymentSuccess]
-  );
-
-  // Paystack: the server re-verifies the transaction with Paystack before marking
-  // the order paid (402 until it does) — retry briefly in case it lags a moment.
-  const handlePaystackComplete = useCallback(
-    async (orderId: string) => {
-      setPaystackOpen(false);
-      setLoading(true);
-      const callbackUrl = `/api/payment-callback?order_id=${orderId}&redirect_to=${encodeURIComponent(window.location.href)}`;
-      for (let attempt = 0; attempt < 4; attempt++) {
+  /**
+   * After an in-page payment (Whop / Paystack), ask the server to verify it with the
+   * provider and mark the order paid. Returns where to go next (upsell page with
+   * its one-click token, or the success page) — null if it couldn't be confirmed.
+   * Retries for a few seconds: the provider's record can lag the browser callback.
+   */
+  const confirmPayment = useCallback(
+    async (orderId: string, attempts: number): Promise<string | null> => {
+      const url = `/api/payment-callback?format=json&order_id=${orderId}&lang=${language}`;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         try {
-          const res = await fetch(callbackUrl);
+          const res = await fetch(url);
           if (res.ok) {
-            onPaymentSuccess(orderId);
-            return;
+            const data = await res.json();
+            return typeof data.redirect_url === "string" ? data.redirect_url : "";
           }
         } catch {
           // network blip — retry
         }
         await new Promise((r) => setTimeout(r, 1500));
       }
+      return null;
+    },
+    [language]
+  );
+
+  const handleWhopComplete = useCallback(
+    async (orderId: string) => {
+      setLoading(true);
+      const next = await confirmPayment(orderId, 6);
+      // Whop's own embed already confirmed the charge; if our check is still lagging,
+      // let the buyer through — the webhook marks the order paid and emails them.
+      onPaymentSuccess(orderId, next || undefined);
+    },
+    [confirmPayment, onPaymentSuccess]
+  );
+
+  const handlePaystackComplete = useCallback(
+    async (orderId: string) => {
+      setPaystackOpen(false);
+      setLoading(true);
+      const next = await confirmPayment(orderId, 4);
+      if (next !== null) {
+        onPaymentSuccess(orderId, next || undefined);
+        return;
+      }
       setLoading(false);
       setError(copy.paymentNotConfirmed);
       onPaymentFailure("Paystack payment could not be verified");
     },
-    [onPaymentSuccess, onPaymentFailure, copy.paymentNotConfirmed]
+    [confirmPayment, onPaymentSuccess, onPaymentFailure, copy.paymentNotConfirmed]
   );
 
   const openPaystack = useCallback(

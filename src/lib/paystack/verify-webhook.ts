@@ -13,6 +13,7 @@ export interface PaystackWebhookEvent {
     amount?: number;
     currency?: string;
     metadata?: Record<string, unknown> | string | null;
+    authorization?: { authorization_code?: string; reusable?: boolean } | null;
   };
 }
 

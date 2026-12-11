@@ -88,6 +88,15 @@ export function initializeTransaction(params: InitializeParams): Promise<Paystac
   });
 }
 
+export interface PaystackAuthorization {
+  authorization_code: string;
+  reusable: boolean;
+  channel?: string;
+  card_type?: string;
+  last4?: string;
+  bank?: string;
+}
+
 export interface PaystackTransaction {
   id: number;
   status: "success" | "failed" | "abandoned" | "ongoing" | "pending" | "processing" | "queued" | "reversed";
@@ -97,6 +106,7 @@ export interface PaystackTransaction {
   gateway_response: string;
   paid_at: string | null;
   metadata: Record<string, unknown> | string | null;
+  authorization?: PaystackAuthorization | null;
 }
 
 export function verifyTransaction(secretKey: string, reference: string): Promise<PaystackTransaction> {
@@ -104,6 +114,38 @@ export function verifyTransaction(secretKey: string, reference: string): Promise
     secretKey,
     `/transaction/verify/${encodeURIComponent(reference)}`
   );
+}
+
+interface ChargeAuthorizationParams {
+  secretKey: string;
+  authorizationCode: string;
+  email: string; // must be the email the authorization was created with
+  amountInCents: number;
+  currency: PaystackCurrency;
+  reference: string;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Charges a saved card (one-click upsell). Paystack answers with a transaction
+ * whose status may be "success", "failed", or something still in progress;
+ * some cards come back `paused` and need the customer to authorize — callers
+ * treat anything but "success" as "ask the customer" (popup fallback).
+ */
+export function chargeAuthorization(
+  params: ChargeAuthorizationParams
+): Promise<PaystackTransaction & { paused?: boolean }> {
+  return paystackRequest(params.secretKey, "/transaction/charge_authorization", {
+    method: "POST",
+    body: JSON.stringify({
+      authorization_code: params.authorizationCode,
+      email: params.email,
+      amount: params.amountInCents,
+      currency: params.currency,
+      reference: params.reference,
+      metadata: params.metadata,
+    }),
+  });
 }
 
 /** True when Paystack's record matches what the order should have charged. */

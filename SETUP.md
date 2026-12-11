@@ -674,3 +674,37 @@ If the buyer closes the popup, the button comes back with "Payment cancelled" an
 ### 14.7. Out of scope
 
 Like Whop, the Espyral storefront checkout (`/api/espyral/checkout`) still always uses Stripe. Only the main product checkout respects `payment_provider`.
+
+---
+
+## 15. One-click upsell (Paystack)
+
+Merchant-facing guide: **UPSELL.md**. This section covers how it works under the hood.
+
+### 15.1. Run the migration first
+
+`supabase/migrations/008_add_one_click_upsell.sql` adds these `orders` columns: `parent_order_id`, `payment_authorization_code`, `payment_authorization_reusable`, `upsell_token`, `upsell_token_expires_at`, and `charge_lock_until`. It also adds two partial unique indexes (token, and parent+product).
+
+### 15.2. Flow
+
+1. **First purchase (Paystack):** `/api/payment-callback` verifies the transaction with Paystack and saves `authorization.authorization_code` and `reusable` on the order. The Paystack webhook saves them too if the callback didn't. The code is never sent to the browser.
+2. **Redirect:** when the destination is the product's `upsell_url`, the callback issues a random token (1h TTL) and appends `?ot=<token>`. Browser-driven callbacks (`format=json`, from the Whop/Paystack in-page flows) now get the destination from the server, so the token always rides along.
+3. **Upsell page:** `public/upsell.js` POSTs `{token, offer, next}` to `/api/upsell/charge` (CORS `*`; the token is the only credential). `src/lib/upsell/service.ts` runs these steps in order:
+   - Validates the token and that the original order is paid.
+   - Checks that the offer belongs to the **same owner** and uses Paystack.
+   - Creates the child order. Buyer data and shipping are copied from the parent, and the price is set server-side (`resolveOfferPrice`).
+   - Takes `charge_lock_until`, so a double click can't charge twice.
+   - Calls `charge_authorization` when the card is reusable and the offer uses **the same Paystack key**. If the call errors, it re-verifies the reference before doing anything else, so a timeout can't lead to a second charge.
+   - If the charge isn't possible, it initializes a new transaction and returns `action_required`. The script then opens Paystack's popup, and `/api/upsell/confirm` verifies the payment once the popup succeeds.
+4. **Fulfilment:** `fulfillPaidOrder` sends UTMify, email and WhatsApp once. The Paystack webhook fires Facebook CAPI and the other server trackers, same as the main checkout. The browser fires the Pixel `Purchase` with the same `event_id`, so Facebook counts the sale once.
+
+### 15.3. Payment verification (all providers)
+
+`/api/payment-callback` no longer trusts that the browser arrived. Before marking an order paid it checks with the provider (`src/lib/payments/verify-order-payment.ts`):
+- **Stripe:** the `session_id` must be this order's session, and the session must be `payment_status: paid`. This also covers the Espyral store, which always uses Stripe.
+- **Whop:** the order's checkout configuration must have a paid payment.
+- **Paystack:** the transaction must be verified with the right amount and currency.
+
+If verification fails, the callback returns 402 (JSON) or redirects to `/checkout/<slug>/cancel`.
+
+The order is marked paid with an atomic pending→paid transition (`markOrderPaidIfPending`). Whichever of callback or webhook flips it sends the buyer notifications, so there's no double email, and a webhook that arrives first still sends them.

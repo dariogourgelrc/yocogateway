@@ -166,7 +166,7 @@ export function EmbedCheckout({ product: initialProduct, detectedCurrency, offer
   }, [tracker, initialProduct.name, price, currency]);
 
   const handlePaymentSuccess = useCallback(
-    (orderId: string) => {
+    (orderId: string, redirectUrl?: string) => {
       tracker.purchase({
         product_name: initialProduct.name,
         value: price,
@@ -176,6 +176,7 @@ export function EmbedCheckout({ product: initialProduct, detectedCurrency, offer
       });
       // Never load upsell/success inside the popup — the host page navigates the top window
       const destination =
+        redirectUrl ||
         initialProduct.upsell_url ||
         `${window.location.origin}/checkout/${initialProduct.slug}/success?lang=${language}&order_id=${orderId}`;
       setTimeout(() => postToHost({ type: "checkout-embed:redirect", url: destination, order_id: orderId }), 500);
