@@ -21,6 +21,7 @@ export function AdminHeader({ email, isSuperAdmin }: AdminHeaderProps) {
   };
 
   const navLinks = [
+    { href: "/admin/dashboard", label: "Dashboard" },
     { href: "/admin", label: "Produtos" },
     { href: "/admin/settings", label: "Configurações" },
     ...(isSuperAdmin ? [{ href: "/admin/users", label: "Usuários" }] : []),
