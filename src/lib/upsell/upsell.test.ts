@@ -16,7 +16,10 @@ jest.mock("@/lib/db/orders", () => ({
 }));
 jest.mock("@/lib/db/order-items", () => ({ createOrderItems: jest.fn() }));
 jest.mock("@/lib/db/product-trackers", () => ({ getProductTrackers: jest.fn().mockResolvedValue([]) }));
-jest.mock("@/lib/paystack/credentials", () => ({ getPaystackSecretKey: jest.fn() }));
+jest.mock("@/lib/paystack/credentials", () => ({
+  getPaystackSecretKey: jest.fn(),
+  getPaystackSplitCode: jest.fn().mockResolvedValue("SPL_offer"),
+}));
 jest.mock("@/lib/paystack/client", () => ({
   ...jest.requireActual("@/lib/paystack/client"),
   chargeAuthorization: jest.fn(),
@@ -137,6 +140,7 @@ describe("chargeUpsell", () => {
         email: "thandi@example.com",
         amountInCents: 9900,
         currency: "ZAR",
+        splitCode: "SPL_offer",
       })
     );
     expect(fulfillPaidOrder).toHaveBeenCalled();
@@ -166,6 +170,7 @@ describe("chargeUpsell", () => {
     const res = await chargeUpsell({ token: TOKEN, offer: "warranty", appUrl: APP });
     expect(res).toMatchObject({ status: "action_required", access_code: "acc_popup" });
     expect(paystack.chargeAuthorization).not.toHaveBeenCalled();
+    expect(paystack.initializeTransaction).toHaveBeenCalledWith(expect.objectContaining({ splitCode: "SPL_offer" }));
   });
 
   it("opens the popup when the bank pauses the charge", async () => {

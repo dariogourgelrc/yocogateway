@@ -55,6 +55,52 @@ async function paystackRequest<T>(secretKey: string, path: string, init?: Reques
   return body.data;
 }
 
+/**
+ * Where the money goes. Paystack takes either a multi-split group (SPL_...) or a
+ * single subaccount (ACCT_...) — on initialize AND on charge_authorization, so
+ * one-click upsells are split exactly like the first purchase. The split's own
+ * settings (shares, who bears the fees) live in the Paystack dashboard.
+ */
+export function splitParams(code?: string | null): { split_code?: string; subaccount?: string } {
+  const value = (code || "").trim();
+  if (value.startsWith("SPL_")) return { split_code: value };
+  if (value.startsWith("ACCT_")) return { subaccount: value };
+  return {};
+}
+
+/**
+ * Sanity-checks Paystack settings before saving. Returns an error message, or null.
+ * The public key isn't needed to take payments (the popup opens with a server-made
+ * access code) — it's used here to catch a test key paired with a live one.
+ */
+export function validatePaystackSettings(settings: {
+  secretKey?: string | null;
+  publicKey?: string | null;
+  splitCode?: string | null;
+}): string | null {
+  const sk = (settings.secretKey || "").trim();
+  const pk = (settings.publicKey || "").trim();
+  const split = (settings.splitCode || "").trim();
+  const skMasked = sk.includes("•"); // unchanged value coming back from the settings form
+
+  if (sk && !skMasked && !/^sk_(test|live)_\w+$/.test(sk)) {
+    return "A Secret Key da Paystack deve começar com sk_test_ ou sk_live_.";
+  }
+  if (pk && !/^pk_(test|live)_\w+$/.test(pk)) {
+    return "A Public Key da Paystack deve começar com pk_test_ ou pk_live_.";
+  }
+  if (split && !/^(SPL|ACCT)_\w+$/.test(split)) {
+    return "O Split code deve começar com SPL_ (split) ou ACCT_ (subaccount).";
+  }
+  // No trailing "_": a masked saved key ("sk_live•••1234") still shows its mode
+  const skMode = sk.match(/^sk_(test|live)/)?.[1];
+  const pkMode = pk.match(/^pk_(test|live)_/)?.[1];
+  if (skMode && pkMode && skMode !== pkMode) {
+    return `A Secret Key é de ${skMode} e a Public Key é de ${pkMode}. Use as duas do mesmo modo.`;
+  }
+  return null;
+}
+
 interface InitializeParams {
   secretKey: string;
   email: string;
@@ -62,6 +108,7 @@ interface InitializeParams {
   currency: PaystackCurrency;
   reference: string; // our order id — unique per transaction
   metadata?: Record<string, unknown>;
+  splitCode?: string | null; // SPL_... or ACCT_...
 }
 
 export interface PaystackInitializeResult {
@@ -84,6 +131,7 @@ export function initializeTransaction(params: InitializeParams): Promise<Paystac
       currency: params.currency,
       reference: params.reference,
       metadata: params.metadata,
+      ...splitParams(params.splitCode),
     }),
   });
 }
@@ -124,6 +172,7 @@ interface ChargeAuthorizationParams {
   currency: PaystackCurrency;
   reference: string;
   metadata?: Record<string, unknown>;
+  splitCode?: string | null; // SPL_... or ACCT_...
 }
 
 /**
@@ -144,6 +193,7 @@ export function chargeAuthorization(
       currency: params.currency,
       reference: params.reference,
       metadata: params.metadata,
+      ...splitParams(params.splitCode),
     }),
   });
 }

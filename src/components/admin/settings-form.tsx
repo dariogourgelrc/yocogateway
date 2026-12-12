@@ -20,6 +20,8 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl, paystackWebhookUrl }:
   const [whopCompanyId, setWhopCompanyId] = useState("");
   const [whopWebhookSecret, setWhopWebhookSecret] = useState("");
   const [paystackSecretKey, setPaystackSecretKey] = useState("");
+  const [paystackPublicKey, setPaystackPublicKey] = useState("");
+  const [paystackSplitCode, setPaystackSplitCode] = useState("");
   const [paystackCopied, setPaystackCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -42,6 +44,8 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl, paystackWebhookUrl }:
           setWhopCompanyId(data.whop_company_id || "");
           setWhopWebhookSecret(data.whop_webhook_secret || "");
           setPaystackSecretKey(data.paystack_secret_key || "");
+          setPaystackPublicKey(data.paystack_public_key || "");
+          setPaystackSplitCode(data.paystack_split_code || "");
         }
       })
       .catch(() => {});
@@ -63,6 +67,8 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl, paystackWebhookUrl }:
           whop_company_id: whopCompanyId,
           whop_webhook_secret: whopWebhookSecret,
           paystack_secret_key: paystackSecretKey,
+          paystack_public_key: paystackPublicKey,
+          paystack_split_code: paystackSplitCode,
         }),
       });
 
@@ -203,20 +209,42 @@ export function SettingsForm({ webhookUrl, whopWebhookUrl, paystackWebhookUrl }:
       </Card>
 
       <Card>
-        <h2 className="text-base font-semibold mb-1">Chave Paystack</h2>
+        <h2 className="text-base font-semibold mb-1">Chaves Paystack</h2>
         <p className="text-sm text-gray-500 mb-4">
           Em{" "}
           <span className="font-medium">Paystack → Settings → API Keys &amp; Webhooks</span>.
-          Use a <span className="font-mono text-xs">sk_test_</span> para testar e a{" "}
-          <span className="font-mono text-xs">sk_live_</span> para vender de verdade.
+          Use as chaves <span className="font-mono text-xs">test</span> para testar e as{" "}
+          <span className="font-mono text-xs">live</span> para vender de verdade (as duas do mesmo modo).
         </p>
-        <Input
-          label="Secret Key"
-          type="password"
-          value={paystackSecretKey}
-          onChange={(e) => setPaystackSecretKey(e.target.value)}
-          placeholder="sk_live_..."
-        />
+        <div className="space-y-4">
+          <Input
+            label="Secret Key"
+            type="password"
+            value={paystackSecretKey}
+            onChange={(e) => setPaystackSecretKey(e.target.value)}
+            placeholder="sk_live_..."
+          />
+          <Input
+            label="Public Key"
+            value={paystackPublicKey}
+            onChange={(e) => setPaystackPublicKey(e.target.value)}
+            placeholder="pk_live_..."
+          />
+          <div>
+            <Input
+              label="Split code (opcional)"
+              value={paystackSplitCode}
+              onChange={(e) => setPaystackSplitCode(e.target.value)}
+              placeholder="SPL_... ou ACCT_..."
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              Para onde vai o dinheiro. <span className="font-mono">SPL_</span> = split (Paystack → Transaction
+              Splits); <span className="font-mono">ACCT_</span> = um subaccount (Paystack → Subaccounts). Vale
+              para todos os produtos que usam estas chaves, inclusive os upsells. Cada produto pode ter o seu
+              próprio split na página de edição dele.
+            </p>
+          </div>
+        </div>
       </Card>
 
       <Card>

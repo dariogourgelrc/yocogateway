@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/orders";
 import { createOrderItems } from "@/lib/db/order-items";
 import { getProductTrackers } from "@/lib/db/product-trackers";
-import { getPaystackSecretKey } from "@/lib/paystack/credentials";
+import { getPaystackSecretKey, getPaystackSplitCode } from "@/lib/paystack/credentials";
 import {
   chargeAuthorization,
   initializeTransaction,
@@ -152,7 +152,12 @@ async function getOrCreateChild(ctx: Context, offer: ResolvedProduct): Promise<O
   }
 }
 
-async function openPopup(ctx: Context, child: Order, secretKey: string): Promise<UpsellResult> {
+async function openPopup(
+  ctx: Context,
+  child: Order,
+  secretKey: string,
+  splitCode: string | null
+): Promise<UpsellResult> {
   const reference = `${child.id}-${Date.now().toString(36)}p`;
   const tx = await initializeTransaction({
     secretKey,
@@ -160,6 +165,7 @@ async function openPopup(ctx: Context, child: Order, secretKey: string): Promise
     amountInCents: child.total_amount,
     currency: resolvePaystackCurrency(child.currency),
     reference,
+    splitCode,
     metadata: { order_id: child.id, parent_order_id: ctx.parent.id, upsell: true },
   });
   await updateOrderFields(child.id, { yoco_payment_id: reference });
@@ -190,6 +196,8 @@ export async function chargeUpsell(input: {
   }
   const offerKey = await getPaystackSecretKey(offer);
   if (!offerKey) return fail("not_configured", "Paystack isn't configured for this offer.", 500);
+  // The offer's own split — upsells land in the offer's subaccount(s)
+  const offerSplit = await getPaystackSplitCode(offer);
 
   const childOrResult = await getOrCreateChild(ctx, offer);
   if ("status" in childOrResult && (childOrResult as UpsellResult).status === "error") {
@@ -226,6 +234,7 @@ export async function chargeUpsell(input: {
           amountInCents: child.total_amount,
           currency: resolvePaystackCurrency(child.currency),
           reference,
+          splitCode: offerSplit,
           metadata: { order_id: child.id, parent_order_id: ctx.parent.id, upsell: true },
         });
       } catch (err) {
@@ -251,7 +260,7 @@ export async function chargeUpsell(input: {
       // failed / paused (bank wants the customer) / unknown → ask the customer
     }
 
-    return await openPopup(ctx, child, offerKey);
+    return await openPopup(ctx, child, offerKey, offerSplit);
   } finally {
     await releaseChargeLock(child.id).catch(() => {});
   }

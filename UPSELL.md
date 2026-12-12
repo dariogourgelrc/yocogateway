@@ -47,6 +47,7 @@ Cada oferta da página precisa existir como **produto** no admin:
 - nome, preço, tipo (digital ou físico);
 - **Provedor de Pagamento: Paystack** (obrigatório para o one click);
 - usando **a mesma conta Paystack** do produto principal (a mesma chave). O cartão salvo só pode ser cobrado pela conta que o recebeu.
+- **Split code** (opcional): se o dinheiro da oferta vai para um subaccount, preencha o split code no produto da oferta (em Provedor de Pagamento). O upsell é dividido com o split **da oferta**, que pode ser diferente do produto principal.
 
 O **slug** do produto é o que vai no botão (passo 4).
 

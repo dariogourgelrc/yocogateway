@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getUserFromRequest } from "@/lib/supabase/server";
 import { getUserSettings, upsertUserSettings } from "@/lib/db/user-settings";
+import { validatePaystackSettings } from "@/lib/paystack/client";
 
 export async function GET(request: NextRequest) {
   try {
@@ -46,6 +47,15 @@ export async function PUT(request: NextRequest) {
 
     const body = await request.json();
 
+    const paystackError = validatePaystackSettings({
+      secretKey: body.paystack_secret_key,
+      publicKey: body.paystack_public_key,
+      splitCode: body.paystack_split_code,
+    });
+    if (paystackError) {
+      return NextResponse.json({ error: paystackError }, { status: 400 });
+    }
+
     // Only update keys that were actually provided (non-masked, non-empty)
     const updates: Record<string, string> = {};
     if (body.stripe_secret_key && !body.stripe_secret_key.includes("•")) {
@@ -69,6 +79,13 @@ export async function PUT(request: NextRequest) {
     if (body.paystack_secret_key && !body.paystack_secret_key.includes("•")) {
       updates.paystack_secret_key = body.paystack_secret_key;
     }
+    // Public key and split code aren't secret — saved as typed, and can be cleared
+    if (typeof body.paystack_public_key === "string") {
+      updates.paystack_public_key = body.paystack_public_key.trim();
+    }
+    if (typeof body.paystack_split_code === "string") {
+      updates.paystack_split_code = body.paystack_split_code.trim();
+    }
 
     // Merge with existing settings so masked fields aren't overwritten
     const existing = await getUserSettings(user.id);
@@ -84,6 +101,10 @@ export async function PUT(request: NextRequest) {
         updates.whop_webhook_secret ?? existing?.whop_webhook_secret ?? "",
       paystack_secret_key:
         updates.paystack_secret_key ?? existing?.paystack_secret_key ?? "",
+      paystack_public_key:
+        updates.paystack_public_key ?? existing?.paystack_public_key ?? "",
+      paystack_split_code:
+        updates.paystack_split_code ?? existing?.paystack_split_code ?? "",
     };
 
     const saved = await upsertUserSettings(user.id, merged);

@@ -631,12 +631,28 @@ Paystack dashboard → **Settings → API Keys & Webhooks**. Copy the **Secret K
 - `sk_test_...` for **Test Mode**. Paystack's test cards work, and no real money moves.
 - `sk_live_...` to sell for real. The account must be activated (business verified) first.
 
-Only the secret key is needed. The public key isn't used, because the popup opens with the `access_code` the server creates.
+Also copy the **Public Key** (`pk_test_...` / `pk_live_...`). Payments don't technically need it, because the popup opens with the `access_code` the server creates. It's stored so the admin can reject a test key paired with a live one, which is a common setup mistake.
 
 ### 14.3. Configure the key
 
 - **Account-level** (used by every product on Paystack without its own override): **Admin → Configurações → Chave Paystack**.
 - **Per-product override**: on the product's edit page, select **Paystack** under Provedor de Pagamento, enable **Custom Paystack Account**, and paste that product's secret key.
+
+### 14.3.1. Split payments (subaccounts)
+
+When the money must land in a **subaccount**, fill in the **Split code**:
+- `SPL_...`: a **transaction split** (Paystack → Transaction Splits). It can send shares to several subaccounts, and the split itself decides who bears the fees.
+- `ACCT_...`: a **single subaccount** (Paystack → Subaccounts). Paystack applies that subaccount's percentage.
+
+The prefix is detected automatically: `SPL_` is sent as `split_code` and `ACCT_` as `subaccount`.
+
+Where the code is configured:
+- **Configurações → Chaves Paystack → Split code** is the default for every product that uses the account-level keys.
+- **Product edit page → Provedor de Pagamento → Split code deste produto** overrides the default for that product. It works with the account-level keys or the product's own keys. A split belongs to the Paystack account that created it, so the code must come from the same account as the keys the product uses. An account-level split is never applied to a product that has its own keys.
+
+The split is sent on **every** Paystack charge: the main checkout (`/transaction/initialize`), the one-click upsell (`/transaction/charge_authorization`) and the upsell popup fallback. The offer product's split is used for upsells, so an upsell can go to a different subaccount than the main product.
+
+Saving validates the formats (`sk_`, `pk_`, `SPL_`/`ACCT_`) and rejects a test key combined with a live key.
 
 ### 14.4. Register the webhook
 

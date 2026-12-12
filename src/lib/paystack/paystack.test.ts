@@ -3,7 +3,7 @@
  */
 import { createHmac } from "crypto";
 import { verifyPaystackSignature } from "./verify-webhook";
-import { resolvePaystackCurrency, isTransactionPaidFor } from "./client";
+import { resolvePaystackCurrency, isTransactionPaidFor, splitParams, validatePaystackSettings } from "./client";
 
 const SECRET = "sk_test_abc123";
 const body = JSON.stringify({ event: "charge.success", data: { reference: "order-1", amount: 9900, currency: "ZAR", status: "success" } });
@@ -45,6 +45,43 @@ describe("resolvePaystackCurrency", () => {
   it("rejects currencies Paystack can't charge", () => {
     expect(() => resolvePaystackCurrency("BWP")).toThrow("not supported by Paystack");
     expect(() => resolvePaystackCurrency("EUR")).toThrow("not supported by Paystack");
+  });
+});
+
+describe("splitParams", () => {
+  it("sends SPL_ codes as split_code", () => {
+    expect(splitParams("SPL_abc123")).toEqual({ split_code: "SPL_abc123" });
+  });
+  it("sends ACCT_ codes as subaccount", () => {
+    expect(splitParams(" ACCT_xyz ")).toEqual({ subaccount: "ACCT_xyz" });
+  });
+  it("sends nothing without a code", () => {
+    expect(splitParams(null)).toEqual({});
+    expect(splitParams("")).toEqual({});
+  });
+});
+
+describe("validatePaystackSettings", () => {
+  it("accepts matching test keys and a split code", () => {
+    expect(
+      validatePaystackSettings({ secretKey: "sk_test_1", publicKey: "pk_test_1", splitCode: "SPL_1" })
+    ).toBeNull();
+  });
+  it("accepts a masked secret key coming back from the form", () => {
+    expect(validatePaystackSettings({ secretKey: "sk_live••••1234", publicKey: "pk_live_1" })).toBeNull();
+  });
+  it("rejects a test key paired with a live key", () => {
+    expect(validatePaystackSettings({ secretKey: "sk_live_1", publicKey: "pk_test_1" })).toMatch(/mesmo modo/);
+  });
+  it("catches the mismatch against an already-saved (masked) secret key", () => {
+    expect(validatePaystackSettings({ secretKey: "sk_live••••1234", publicKey: "pk_test_1" })).toMatch(/mesmo modo/);
+  });
+  it("rejects keys pasted in the wrong field", () => {
+    expect(validatePaystackSettings({ secretKey: "pk_live_1" })).toMatch(/Secret Key/);
+    expect(validatePaystackSettings({ publicKey: "sk_live_1" })).toMatch(/Public Key/);
+  });
+  it("rejects a split code that isn't SPL_ or ACCT_", () => {
+    expect(validatePaystackSettings({ splitCode: "abc" })).toMatch(/Split code/);
   });
 });
 

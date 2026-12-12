@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getUserFromRequest } from "@/lib/supabase/server";
+import { validatePaystackSettings } from "@/lib/paystack/client";
 import {
   updateProduct,
   deleteProduct,
@@ -52,6 +53,8 @@ interface UpdateProductBody {
   whop_company_id?: string | null;
   whop_webhook_secret?: string | null;
   paystack_secret_key?: string | null;
+  paystack_public_key?: string | null;
+  paystack_split_code?: string | null;
   order_bumps?: (Omit<OrderBumpInsert, "product_id"> & { id?: string })[];
   trackers?: (Omit<ProductTrackerInsert, "product_id"> & { id?: string })[];
 }
@@ -74,6 +77,15 @@ export async function PUT(
     }
 
     const body: UpdateProductBody = await request.json();
+
+    const paystackError = validatePaystackSettings({
+      secretKey: body.paystack_secret_key,
+      publicKey: body.paystack_public_key,
+      splitCode: body.paystack_split_code,
+    });
+    if (paystackError) {
+      return NextResponse.json({ error: paystackError }, { status: 400 });
+    }
 
     const productUpdates: ProductUpdate = {};
     if (body.type !== undefined) productUpdates.type = body.type;
@@ -125,6 +137,10 @@ export async function PUT(
       productUpdates.whop_webhook_secret = body.whop_webhook_secret;
     if (body.paystack_secret_key !== undefined)
       productUpdates.paystack_secret_key = body.paystack_secret_key;
+    if (body.paystack_public_key !== undefined)
+      productUpdates.paystack_public_key = body.paystack_public_key?.trim() || null;
+    if (body.paystack_split_code !== undefined)
+      productUpdates.paystack_split_code = body.paystack_split_code?.trim() || null;
 
     const product = await updateProduct(id, productUpdates);
 

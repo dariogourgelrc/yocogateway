@@ -117,6 +117,7 @@ jest.mock("@/lib/paystack/client", () => ({
 
 jest.mock("@/lib/paystack/credentials", () => ({
   getPaystackSecretKey: jest.fn().mockResolvedValue("sk_test_paystack"),
+  getPaystackSplitCode: jest.fn().mockResolvedValue("SPL_main"),
 }));
 
 jest.mock("@/lib/trackers/server-registry", () => ({
@@ -353,6 +354,7 @@ describe("POST /api/checkout/[productId]", () => {
           amountInCents: 5000,
           currency: "ZAR",
           reference: "order-1",
+          splitCode: "SPL_main",
         })
       );
     });

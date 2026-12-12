@@ -41,6 +41,8 @@ export interface Product {
   whop_company_id: string | null;
   whop_webhook_secret: string | null;
   paystack_secret_key: string | null;
+  paystack_public_key: string | null;
+  paystack_split_code: string | null; // SPL_... (multi-split) or ACCT_... (subaccount)
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +57,8 @@ export interface UserSettings {
   whop_company_id: string;
   whop_webhook_secret: string;
   paystack_secret_key: string;
+  paystack_public_key: string;
+  paystack_split_code: string;
   created_at: string;
   updated_at: string;
 }

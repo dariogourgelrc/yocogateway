@@ -103,6 +103,8 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
   const [copiedWhopWebhook, setCopiedWhopWebhook] = useState(false);
   const [customPaystackEnabled, setCustomPaystackEnabled] = useState(!!initialData?.paystack_secret_key);
   const [paystackSecretKey, setPaystackSecretKey] = useState(initialData?.paystack_secret_key || "");
+  const [paystackPublicKey, setPaystackPublicKey] = useState(initialData?.paystack_public_key || "");
+  const [paystackSplitCode, setPaystackSplitCode] = useState(initialData?.paystack_split_code || "");
   const [copiedPaystackWebhook, setCopiedPaystackWebhook] = useState(false);
 
   const [orderBumps, setOrderBumps] = useState<OrderBumpData[]>(
@@ -197,6 +199,9 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
       whop_company_id: customWhopEnabled ? whopCompanyId || null : null,
       whop_webhook_secret: customWhopEnabled ? whopWebhookSecret || null : null,
       paystack_secret_key: customPaystackEnabled ? paystackSecretKey || null : null,
+      paystack_public_key: customPaystackEnabled ? paystackPublicKey || null : null,
+      // The product's own split works with either its own keys or the account's
+      paystack_split_code: paystackSplitCode.trim() || null,
       order_bumps: orderBumps.map((b) => ({
         ...b,
         price: Math.round(parseFloat(b.price as unknown as string || "0") * 100),
@@ -316,10 +321,26 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
             </button>
           </div>
           {paymentProvider === "paystack" && (
-            <p className="mt-3 text-xs text-gray-500">
-              Paystack cobra em ZAR (preços em NAD são cobrados no mesmo valor em ZAR, paridade 1:1).
-              BWP e EUR não são suportados pela Paystack.
-            </p>
+            <div className="mt-4 space-y-3 border-t border-gray-100 pt-4">
+              <div>
+                <Input
+                  label="Split code deste produto (opcional)"
+                  value={paystackSplitCode}
+                  onChange={(e) => setPaystackSplitCode(e.target.value)}
+                  placeholder="SPL_... ou ACCT_..."
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Para qual subaccount vai o dinheiro deste produto (e dos upsells em que ele for a oferta).{" "}
+                  <span className="font-mono">SPL_</span> = split, <span className="font-mono">ACCT_</span> = um
+                  subaccount. Em branco, usa o split das Configurações. Precisa ser da mesma conta Paystack das
+                  chaves que este produto usa.
+                </p>
+              </div>
+              <p className="text-xs text-gray-500">
+                Paystack cobra em ZAR (preços em NAD são cobrados no mesmo valor em ZAR, paridade 1:1).
+                BWP e EUR não são suportados pela Paystack.
+              </p>
+            </div>
           )}
         </Card>
       )}
@@ -701,6 +722,12 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
                 value={paystackSecretKey}
                 onChange={(e) => setPaystackSecretKey(e.target.value)}
                 placeholder="sk_live_..."
+              />
+              <Input
+                label="Public Key"
+                value={paystackPublicKey}
+                onChange={(e) => setPaystackPublicKey(e.target.value)}
+                placeholder="pk_live_..."
               />
               <div>
                 <p className="text-xs font-medium text-gray-600 mb-1">Webhook URL</p>

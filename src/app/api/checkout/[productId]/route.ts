@@ -9,7 +9,7 @@ import { getUserSettings } from "@/lib/db/user-settings";
 import { createStripeSession } from "@/lib/stripe/create-session";
 import { createWhopSession, resolveWhopCurrency } from "@/lib/whop/create-session";
 import { initializeTransaction, resolvePaystackCurrency } from "@/lib/paystack/client";
-import { getPaystackSecretKey } from "@/lib/paystack/credentials";
+import { getPaystackSecretKey, getPaystackSplitCode } from "@/lib/paystack/credentials";
 import { fireServerTrackers } from "@/lib/trackers/server-registry";
 import { createServerClient } from "@/lib/supabase/server";
 import type {
@@ -256,6 +256,8 @@ export async function POST(
         amountInCents: total,
         currency: resolvePaystackCurrency(activeCurrency),
         reference: order.id,
+        // Sends the money to the product's subaccount(s), if configured
+        splitCode: await getPaystackSplitCode(product),
         metadata: {
           order_id: order.id,
           product_id: product.id,
