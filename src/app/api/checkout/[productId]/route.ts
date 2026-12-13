@@ -246,6 +246,7 @@ export async function POST(
 
     let paymentSessionId: string;
     let responseExtra: Record<string, unknown>;
+    let paymentSplitCode: string | null = null;
 
     if (provider === "paystack") {
       // Our order id doubles as the Paystack reference — unique per attempt, and lets
@@ -257,7 +258,7 @@ export async function POST(
         currency: resolvePaystackCurrency(activeCurrency),
         reference: order.id,
         // Sends the money to the product's subaccount(s), if configured
-        splitCode: await getPaystackSplitCode(product),
+        splitCode: (paymentSplitCode = await getPaystackSplitCode(product)),
         metadata: {
           order_id: order.id,
           product_id: product.id,
@@ -325,6 +326,15 @@ export async function POST(
       .from("orders")
       .update({ yoco_payment_id: paymentSessionId })
       .eq("id", order.id);
+
+    // Separate write so a missing migration (010) can never block the payment id above
+    if (paymentSplitCode) {
+      const { error: splitError } = await supabase
+        .from("orders")
+        .update({ payment_split_code: paymentSplitCode })
+        .eq("id", order.id);
+      if (splitError) console.error("Checkout: saving split code failed:", splitError.message);
+    }
 
     // Fire server trackers
     const orderWithItems = {

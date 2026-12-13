@@ -35,6 +35,7 @@ interface UpdateProductBody {
   image_url?: string;
   delivery_url?: string;
   upsell_url?: string | null;
+  upsell_button_text?: string | null;
   back_redirect_url?: string | null;
   regional_pricing?: Record<string, number>;
   store_name?: string;
@@ -104,6 +105,8 @@ export async function PUT(
     if (body.image_url !== undefined) productUpdates.image_url = body.image_url;
     if (body.delivery_url !== undefined) productUpdates.delivery_url = body.delivery_url;
     if (body.upsell_url !== undefined) productUpdates.upsell_url = body.upsell_url;
+    if (body.upsell_button_text !== undefined)
+      productUpdates.upsell_button_text = body.upsell_button_text?.trim() || null;
     if (body.back_redirect_url !== undefined)
       productUpdates.back_redirect_url = body.back_redirect_url;
     if (body.regional_pricing !== undefined)

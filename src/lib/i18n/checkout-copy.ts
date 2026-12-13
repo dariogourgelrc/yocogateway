@@ -39,6 +39,12 @@ const CHECKOUT_COPY = {
     securedByPaystack: "Secured by Paystack",
     paymentCancelled: "Payment cancelled. You can try again.",
     paymentNotConfirmed: "We could not confirm your payment yet. If you were charged, please contact support.",
+    verifyingTitle: "Almost there!",
+    verifyingText: "We're verifying your purchase and preparing your order. This only takes a moment.",
+    verifyingSlow: "This is taking a little longer than usual. You can continue now while we finish checking.",
+    offersButton: "See other offers",
+    continueButton: "Continue",
+    autoContinue: "Continuing automatically in {s}s",
     wait: "Wait! Special offer",
     exitDescription: "Don't miss this one-time opportunity",
     exclusiveDiscount: "EXCLUSIVE DISCOUNT",
@@ -103,6 +109,12 @@ const CHECKOUT_COPY = {
     securedByPaystack: "Pagamento seguro via Paystack",
     paymentCancelled: "Pagamento cancelado. Você pode tentar novamente.",
     paymentNotConfirmed: "Ainda não conseguimos confirmar seu pagamento. Se você foi cobrado, fale com o suporte.",
+    verifyingTitle: "Quase lá!",
+    verifyingText: "Estamos verificando sua compra e preparando seu pedido. Só um instante.",
+    verifyingSlow: "Está demorando um pouco mais que o normal. Você já pode continuar enquanto terminamos a verificação.",
+    offersButton: "Ver outras ofertas",
+    continueButton: "Continuar",
+    autoContinue: "Continuando automaticamente em {s}s",
     wait: "Espere! Oferta especial",
     exitDescription: "Não perca esta oportunidade única",
     exclusiveDiscount: "DESCONTO EXCLUSIVO",
@@ -167,6 +179,12 @@ const CHECKOUT_COPY = {
     securedByPaystack: "Pago seguro con Paystack",
     paymentCancelled: "Pago cancelado. Puedes intentarlo de nuevo.",
     paymentNotConfirmed: "Aún no pudimos confirmar tu pago. Si se te cobró, contacta con soporte.",
+    verifyingTitle: "¡Ya casi!",
+    verifyingText: "Estamos verificando tu compra y preparando tu pedido. Solo un momento.",
+    verifyingSlow: "Está tardando un poco más de lo normal. Ya puedes continuar mientras terminamos la verificación.",
+    offersButton: "Ver otras ofertas",
+    continueButton: "Continuar",
+    autoContinue: "Continuando automáticamente en {s}s",
     wait: "¡Espera! Oferta especial",
     exitDescription: "No te pierdas esta oportunidad única",
     exclusiveDiscount: "DESCUENTO EXCLUSIVO",
@@ -201,4 +219,18 @@ export function getCheckoutCopy(language: CheckoutLanguage) {
 
 export function normalizeCheckoutLanguage(value?: string | null): CheckoutLanguage {
   return value === "pt" || value === "es" ? value : "en";
+}
+
+/** The post-payment "verifying your purchase" screen is always in English. */
+export const CONFIRMING_COPY = CHECKOUT_COPY.en;
+
+/** Default label of the "go to the offers" button shown while a purchase is being confirmed. */
+export function defaultOffersButtonText(): string {
+  return CONFIRMING_COPY.offersButton;
+}
+
+/** Button label on the confirming screen: the product's own text, else the English default. */
+export function confirmingButtonText(upsellUrl: string | null | undefined, customText: string | null | undefined): string {
+  if (!upsellUrl) return CONFIRMING_COPY.continueButton;
+  return customText?.trim() || CONFIRMING_COPY.offersButton;
 }

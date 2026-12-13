@@ -3,16 +3,20 @@ import type { Product } from "@/lib/supabase/types";
 
 /**
  * Split for a product's Paystack payments (SPL_... or ACCT_...). A product's own
- * split wins. The account-level split only applies when the product uses the
- * account-level key — a split belongs to the Paystack account that created it.
+ * split wins; otherwise the account-level split from Configurações, as long as the
+ * product charges through that same Paystack account (a split belongs to its account).
  */
 export async function getPaystackSplitCode(
   product: Pick<Product, "paystack_split_code" | "paystack_secret_key" | "user_id">
 ): Promise<string | null> {
   if (product.paystack_split_code) return product.paystack_split_code;
-  if (product.paystack_secret_key || !product.user_id) return null;
+  if (!product.user_id) return null;
   const settings = await getUserSettings(product.user_id);
-  return settings?.paystack_split_code || null;
+  if (!settings?.paystack_split_code) return null;
+  // A product with its own key only inherits the account split when that key is the
+  // account's key (same Paystack account) — a split from another account would fail.
+  if (product.paystack_secret_key && product.paystack_secret_key !== settings.paystack_secret_key) return null;
+  return settings.paystack_split_code;
 }
 
 /**

@@ -70,6 +70,18 @@ describe("Paystack", () => {
       authorization: { authorization_code: "AUTH_1", reusable: true },
     });
     const result = await verifyOrderPayment(order, { payment_provider: "paystack" } as Product);
-    expect(result).toEqual({ paid: true, authorization: { authorization_code: "AUTH_1", reusable: true } });
+    expect(result).toEqual({ paid: true, authorization: { authorization_code: "AUTH_1", reusable: true }, splitCode: null });
+  });
+
+  it("reports the split Paystack applied", async () => {
+    (verifyTransaction as jest.Mock).mockResolvedValue({
+      status: "success",
+      amount: 5000,
+      currency: "ZAR",
+      split: { split_code: "SPL_abc" },
+      subaccount: {},
+    });
+    const result = await verifyOrderPayment(order, { payment_provider: "paystack" } as Product);
+    expect(result.splitCode).toBe("SPL_abc");
   });
 });

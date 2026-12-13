@@ -32,6 +32,7 @@ export interface DashboardOrder {
   product_id: string;
   product_name: string;
   parent_order_id: string | null;
+  payment_split_code: string | null; // Paystack split (SPL_) or subaccount (ACCT_)
 }
 
 export function classifyStatus(
@@ -152,6 +153,7 @@ export interface DashboardData {
   approvalRate: number | null;
   averageTicket: number | null;
   upsell: StatusTotals; // approved one-click upsell orders (part of approved)
+  split: StatusTotals; // approved Paystack sales that went through a split (part of approved)
   series: SeriesPoint[];
   granularity: "hour" | "day" | "month";
   topProducts: ProductRow[];
@@ -202,6 +204,7 @@ export function computeDashboard(
   const pending = emptyTotals();
   const cancelled = emptyTotals();
   const upsell = emptyTotals();
+  const split = emptyTotals();
   const products = new Map<string, ProductRow>();
   const recent: RecentOrder[] = [];
 
@@ -214,6 +217,10 @@ export function computeDashboard(
       if (o.parent_order_id) {
         upsell.count += 1;
         upsell.amount += o.total_amount;
+      }
+      if (o.payment_split_code) {
+        split.count += 1;
+        split.amount += o.total_amount;
       }
       const row = products.get(o.product_id) || { product_id: o.product_id, name: o.product_name, count: 0, amount: 0 };
       row.count += 1;
@@ -235,6 +242,7 @@ export function computeDashboard(
     approvalRate: decided > 0 ? approved.count / decided : null,
     averageTicket: approved.count > 0 ? Math.round(approved.amount / approved.count) : null,
     upsell,
+    split,
     ...buildSeries(scoped, opts.now, opts.period, start, tz),
     topProducts: [...products.values()].sort((a, b) => b.amount - a.amount).slice(0, 5),
     recent: recent.slice(0, opts.recentLimit ?? 50),

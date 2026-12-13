@@ -648,7 +648,7 @@ The prefix is detected automatically: `SPL_` is sent as `split_code` and `ACCT_`
 
 Where the code is configured:
 - **Configurações → Chaves Paystack → Split code** is the default for every product that uses the account-level keys.
-- **Product edit page → Provedor de Pagamento → Split code deste produto** overrides the default for that product. It works with the account-level keys or the product's own keys. A split belongs to the Paystack account that created it, so the code must come from the same account as the keys the product uses. An account-level split is never applied to a product that has its own keys.
+- **Product edit page → Provedor de Pagamento → Split code deste produto** overrides the default for that product. It works with the account-level keys or the product's own keys. A split belongs to the Paystack account that created it, so the code must come from the same account as the keys the product uses. A product with its own keys still inherits the account-level split when those keys are the same as the account-level keys (same Paystack account). It never inherits it when the keys belong to a different account.
 
 The split is sent on **every** Paystack charge: the main checkout (`/transaction/initialize`), the one-click upsell (`/transaction/charge_authorization`) and the upsell popup fallback. The offer product's split is used for upsells, so an upsell can go to a different subaccount than the main product.
 
@@ -662,7 +662,9 @@ Paystack has **one webhook URL per account** (one for Test Mode and one for Live
 https://<your-domain>/api/webhooks/paystack
 ```
 
-Paste it into **Settings → API Keys & Webhooks → Webhook URL** (Test and/or Live) and save. No events need to be picked, because Paystack sends all of them. The route ignores everything except `charge.success`.
+Paste it into **Settings → API Keys & Webhooks → Webhook URL** (Test and/or Live) and save.
+
+> **Use the exact domain the site is served from.** For example, if `paysaonline.com` redirects to `www.paysaonline.com`, register the `www` URL. Paystack doesn't follow redirects on webhooks, so a redirecting URL never delivers. The admin shows the URL with the domain you're browsing on. No events need to be picked, because Paystack sends all of them. The route ignores everything except `charge.success`.
 
 How the route verifies a webhook: Paystack signs each one with the account's **secret key** (`x-paystack-signature` = HMAC-SHA512 of the raw body), so there's no separate webhook secret to copy. The route reads the `reference`, finds the order, picks the secret key that created it (product override or account-level), and checks the signature before acting on anything. A signature that doesn't match returns 401. A reference that doesn't belong to this platform gets a 200, because the same Paystack account may be used elsewhere and a 200 stops Paystack from retrying.
 

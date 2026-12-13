@@ -115,6 +115,12 @@ export function DashboardView({ data, period, productId, products, statusFilter,
               {" · "}inclui {money(data.upsell.amount)} de upsell one click ({data.upsell.count})
             </>
           )}
+          {data.split.count > 0 && (
+            <>
+              {" · "}
+              {money(data.split.amount)} via split ({data.split.count})
+            </>
+          )}
         </p>
         {data.currencies.length > 1 && (
           <p className="mt-2 text-xs text-gray-500">
@@ -236,6 +242,18 @@ export function DashboardView({ data, period, productId, products, statusFilter,
                       {o.product_name}
                       {o.parent_order_id && (
                         <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">Upsell</span>
+                      )}
+                      {o.payment_split_code && (
+                        <span
+                          className="ml-2 inline-flex items-center gap-1 rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600"
+                          title={`Split na Paystack: ${o.payment_split_code}`}
+                        >
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M6 3v6a6 6 0 0 0 6 6h0a6 6 0 0 1 6 6M18 3v6a6 6 0 0 1-6 6" />
+                          </svg>
+                          Split
+                          <span className="sr-only"> {o.payment_split_code}</span>
+                        </span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-5 py-3 text-right text-gray-900">{money(o.total_amount)}</td>

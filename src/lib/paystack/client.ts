@@ -155,6 +155,14 @@ export interface PaystackTransaction {
   paid_at: string | null;
   metadata: Record<string, unknown> | string | null;
   authorization?: PaystackAuthorization | null;
+  // Present when the payment went through a split / subaccount (Paystack sends {} otherwise)
+  split?: { split_code?: string } | null;
+  subaccount?: { subaccount_code?: string } | null;
+}
+
+/** The split (SPL_...) or subaccount (ACCT_...) Paystack actually applied, if any. */
+export function appliedSplitCode(tx: Pick<PaystackTransaction, "split" | "subaccount">): string | null {
+  return tx.split?.split_code || tx.subaccount?.subaccount_code || null;
 }
 
 export function verifyTransaction(secretKey: string, reference: string): Promise<PaystackTransaction> {

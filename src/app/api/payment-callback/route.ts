@@ -14,6 +14,12 @@ import type { OrderWithItems } from "@/lib/supabase/types";
  * Handles: verify with the provider → mark paid → UTMify / email / WhatsApp
  * (once, see fulfillPaidOrder) → save Paystack card for one-click upsells →
  * upsell token → pixel Purchase → redirect.
+ *
+ * Not confirmed yet? The buyer goes to /checkout/[slug]/confirming, which keeps
+ * polling this route with `format=json&fallback=1`. Those 402 answers carry a
+ * `fallback_url` (upsell page with its token) so the buyer can move on to the
+ * offers while the provider/webhook catches up — the token only charges once
+ * the order is really paid.
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -22,6 +28,8 @@ export async function GET(request: NextRequest) {
   // Set when the checkout ran inside the popup iframe (public/embed.js)
   const embed = params.get("embed") === "1";
   const stripeSessionId = params.get("session_id");
+  // The confirming screen wants a destination even while the payment is unconfirmed
+  const wantsFallback = json && params.get("fallback") === "1";
   let redirectTo = params.get("redirect_to");
 
   if (!orderId || (!redirectTo && !json)) {
@@ -67,6 +75,11 @@ export async function GET(request: NextRequest) {
       const verifyAs = stripeSessionId ? { ...product, payment_provider: "stripe" as const } : product;
       const result = await verifyOrderPayment(order, verifyAs, { stripeSessionId });
       verified = result.paid;
+      if (verified && result.splitCode && result.splitCode !== order.payment_split_code) {
+        await updateOrderFields(order.id, { payment_split_code: result.splitCode }).catch((err) =>
+          console.error("payment-callback: saving split code failed:", err)
+        );
+      }
       if (verified && result.authorization?.authorization_code) {
         await updateOrderFields(order.id, {
           payment_authorization_code: result.authorization.authorization_code,
@@ -78,10 +91,33 @@ export async function GET(request: NextRequest) {
     }
     if (!verified) {
       if (json) {
-        return NextResponse.json({ error: "Payment not confirmed" }, { status: 402 });
+        let fallbackUrl: string | undefined;
+        if (wantsFallback) {
+          // Upsell token is safe to hand out now: the charge endpoints refuse it
+          // until the order is marked paid (by a later poll or the webhook).
+          const token =
+            product.upsell_url && redirectTo === product.upsell_url
+              ? await issueUpsellToken(order).catch(() => null)
+              : null;
+          fallbackUrl = buildDestinationUrl(redirectTo!, order, token);
+        }
+        return NextResponse.json(
+          { error: "Payment not confirmed", pending: order.status !== "failed", fallback_url: fallbackUrl },
+          { status: 402 }
+        );
       }
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin;
-      return NextResponse.redirect(`${appUrl}/checkout/${product.slug}/cancel`);
+      if (order.status === "failed") {
+        return NextResponse.redirect(`${appUrl}/checkout/${product.slug}/cancel`);
+      }
+      // The provider sent the buyer back, so they finished paying — its record is
+      // just lagging (or the payment is still processing). Wait for it on screen.
+      const confirming = new URL(`${appUrl}/checkout/${product.slug}/confirming`);
+      for (const key of ["order_id", "session_id", "redirect_to", "embed", "lang"]) {
+        const value = params.get(key);
+        if (value) confirming.searchParams.set(key, value);
+      }
+      return NextResponse.redirect(confirming.toString());
     }
   }
 
@@ -106,26 +142,9 @@ export async function GET(request: NextRequest) {
     console.error("payment-callback: error processing order:", err);
   }
 
-  // Build final URL with buyer prefill + UTM carry-forward
-  let finalUrl = redirectTo!;
-  if (processedOrder) {
-    try {
-      const url = new URL(finalUrl);
-      url.searchParams.set("prefill_name", processedOrder.buyer_name);
-      url.searchParams.set("prefill_email", processedOrder.buyer_email);
-      url.searchParams.set("prefill_phone", processedOrder.buyer_phone);
-
-      const tp = processedOrder.tracking_params as unknown as Record<string, string | null>;
-      for (const key of ["src", "sck", "utm_source", "utm_campaign", "utm_medium", "utm_content", "utm_term"]) {
-        if (tp[key]) url.searchParams.set(key, tp[key]);
-      }
-
-      finalUrl = url.toString();
-    } catch {
-      // ignore — redirect without prefill
-    }
-  }
-  if (upsellToken) finalUrl = withUpsellToken(finalUrl, upsellToken);
+  const finalUrl = processedOrder
+    ? buildDestinationUrl(redirectTo!, processedOrder, upsellToken)
+    : redirectTo!;
 
   if (json) {
     return NextResponse.json({ ok: true, order_id: order.id, redirect_url: finalUrl });
@@ -154,6 +173,27 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.redirect(finalUrl);
+}
+
+/** Destination + buyer prefill + UTM carry-forward + one-click upsell token. */
+function buildDestinationUrl(destination: string, order: OrderWithItems, upsellToken: string | null): string {
+  let finalUrl = destination;
+  try {
+    const url = new URL(destination);
+    url.searchParams.set("prefill_name", order.buyer_name);
+    url.searchParams.set("prefill_email", order.buyer_email);
+    url.searchParams.set("prefill_phone", order.buyer_phone);
+
+    const tp = (order.tracking_params ?? {}) as unknown as Record<string, string | null>;
+    for (const key of ["src", "sck", "utm_source", "utm_campaign", "utm_medium", "utm_content", "utm_term"]) {
+      if (tp[key]) url.searchParams.set(key, tp[key]);
+    }
+
+    finalUrl = url.toString();
+  } catch {
+    // ignore — redirect without prefill
+  }
+  return upsellToken ? withUpsellToken(finalUrl, upsellToken) : finalUrl;
 }
 
 interface PixelPurchase {

@@ -196,16 +196,19 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
   }, [tracker, product, total]);
 
   const handlePaymentSuccess = useCallback(
-    (orderId: string, redirectUrl?: string) => {
+    (orderId: string, redirectUrl?: string, confirmed = true) => {
       setPaymentStatus("success");
 
-      tracker.purchase({
-        product_name: product.name,
-        value: total,
-        currency: product.currency,
-        order_id: orderId,
-        event_id: eventId,
-      });
+      // Unconfirmed payments are counted by the server (CAPI) once the webhook confirms them
+      if (confirmed) {
+        tracker.purchase({
+          product_name: product.name,
+          value: total,
+          currency: product.currency,
+          order_id: orderId,
+          event_id: eventId,
+        });
+      }
 
       setTimeout(() => {
         // Server-chosen destination carries the one-click upsell token
@@ -448,6 +451,7 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
                 language={language}
                 slug={product.slug}
                 upsellUrl={product.upsell_url}
+                upsellButtonText={product.upsell_button_text}
                 disabled={!formValid || paymentStatus === "processing"}
                 autoLoad={product.type === "physical" && !flexiblePricing}
                 buyerName={buyerInfo.name}

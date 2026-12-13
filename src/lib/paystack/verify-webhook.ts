@@ -14,6 +14,8 @@ export interface PaystackWebhookEvent {
     currency?: string;
     metadata?: Record<string, unknown> | string | null;
     authorization?: { authorization_code?: string; reusable?: boolean } | null;
+    split?: { split_code?: string } | null;
+    subaccount?: { subaccount_code?: string } | null;
   };
 }
 

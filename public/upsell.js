@@ -35,6 +35,7 @@
   var MESSAGES = {
     en: {
       processing: "Processing...",
+      waiting: "Your payment is still being confirmed. You can check again shortly.",
       expired: "This offer has expired.",
       missing: "We couldn't find your previous purchase. Please use the link from your checkout.",
       failed: "We couldn't process this offer. Please try again.",
@@ -42,6 +43,7 @@
     },
     pt: {
       processing: "Processando...",
+      waiting: "Seu pagamento ainda está sendo confirmado. Você pode verificar novamente em instantes.",
       expired: "Esta oferta expirou.",
       missing: "Não encontramos sua compra anterior. Use o link que veio do checkout.",
       failed: "Não conseguimos processar esta oferta. Tente novamente.",
@@ -49,6 +51,7 @@
     },
     es: {
       processing: "Procesando...",
+      waiting: "Tu pago todavía se está confirmando. Puedes volver a comprobarlo en unos instantes.",
       expired: "Esta oferta ha expirado.",
       missing: "No encontramos tu compra anterior. Usa el enlace que vino del checkout.",
       failed: "No pudimos procesar esta oferta. Inténtalo de nuevo.",
@@ -188,6 +191,7 @@
   var busy = false;
 
   function finish(btn, offer, data) {
+    busy = false;
     emit("success", { offer: offer, order_id: data.order_id, status: data.status });
     if (data.status === "paid") firePixel(data.purchase);
     setTimeout(function () {
@@ -199,7 +203,9 @@
     busy = false;
     setBusy(btn, false);
     var m = MESSAGES[lang(btn)];
-    var text = data && data.code === "expired" ? m.expired : data && data.code === "missing_token" ? m.missing : m.failed;
+    var code = data && data.code;
+    // not_paid: the buyer came here before the main purchase was confirmed (it still may be)
+    var text = code === "expired" ? m.expired : code === "missing_token" ? m.missing : code === "not_paid" ? m.waiting : m.failed;
     showMessage(btn, text);
     if (data && data.message) console.error("[CheckoutUpsell] " + (data.code || "error") + ": " + data.message);
     emit("error", { offer: offer, code: data && data.code, message: data && data.message });
@@ -210,7 +216,8 @@
       .then(function () {
         new window.PaystackPop().resumeTransaction(data.access_code, {
           onSuccess: function () {
-            confirm(btn, offer, next, data.order_id, 0);
+            if (offer === "cart") confirmCart(btn, next, data.order_id, 0);
+            else confirm(btn, offer, next, data.order_id, 0);
           },
           onCancel: function () {
             busy = false;
@@ -266,6 +273,61 @@
       });
   }
 
+  // Keep the buyer on this page while Paystack catches up. A pending result is
+  // never treated as success, and the server reuses the same payment reference.
+  function confirmCart(btn, next, orderId, attempt) {
+    if (attempt >= 30) {
+      busy = false;
+      setBusy(btn, false);
+      var waitingMessage = MESSAGES[lang(btn)].waiting;
+      showMessage(btn, waitingMessage);
+      emit("waiting", { order_id: orderId });
+      return;
+    }
+    var delay = Math.min(5000 + attempt * 5000, 30000);
+    setTimeout(function () {
+      post("/api/upsell/confirm", { token: TOKEN, order_id: orderId, next: next })
+        .then(function (data) {
+          if (data.status === "paid" || data.status === "already_paid") {
+            return finish(btn, "cart", data);
+          }
+          if (data.httpStatus === 402) return confirmCart(btn, next, orderId, attempt + 1);
+          fail(btn, "cart", data);
+        })
+        .catch(function () {
+          confirmCart(btn, next, orderId, attempt + 1);
+        });
+    }, delay);
+  }
+
+  function acceptCart(items, opts) {
+    opts = opts || {};
+    if (busy) return;
+    if (!TOKEN) return fail(null, "cart", { code: "missing_token", message: "No ?ot= token in this page's URL." });
+    if (!Array.isArray(items) || !items.length) {
+      return fail(null, "cart", { code: "invalid_cart", message: "The offer cart is empty." });
+    }
+
+    busy = true;
+    emit("processing", { items: items });
+    var next = opts.next || null;
+    post("/api/upsell/charge-cart", { token: TOKEN, items: items, next: next })
+      .then(function (data) {
+        if (data.status === "paid" || data.status === "already_paid") {
+          return finish(null, "cart", data);
+        }
+        if (data.status === "processing") {
+          emit("checking", { order_id: data.order_id });
+          return confirmCart(null, next, data.order_id, 0);
+        }
+        if (data.status === "action_required") return popupFallback(null, "cart", next, data);
+        fail(null, "cart", data);
+      })
+      .catch(function (err) {
+        fail(null, "cart", { code: "network", message: err.message });
+      });
+  }
+
   document.addEventListener(
     "click",
     function (e) {
@@ -306,5 +368,6 @@
     hasToken: function () {
       return !!TOKEN;
     },
+    acceptCart: acceptCart,
   };
 })();

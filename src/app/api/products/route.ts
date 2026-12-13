@@ -22,6 +22,7 @@ interface CreateProductBody {
   image_url: string;
   delivery_url: string;
   upsell_url?: string | null;
+  upsell_button_text?: string | null;
   back_redirect_url?: string | null;
   regional_pricing?: Record<string, number>;
   store_name?: string;
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
       image_url: body.image_url || "",
       delivery_url: body.delivery_url || "",
       upsell_url: body.upsell_url || null,
+      upsell_button_text: body.upsell_button_text?.trim() || null,
       back_redirect_url: body.back_redirect_url || null,
       regional_pricing: body.regional_pricing || {},
       store_name: body.store_name || "",

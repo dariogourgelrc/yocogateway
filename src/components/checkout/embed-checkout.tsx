@@ -166,14 +166,17 @@ export function EmbedCheckout({ product: initialProduct, detectedCurrency, offer
   }, [tracker, initialProduct.name, price, currency]);
 
   const handlePaymentSuccess = useCallback(
-    (orderId: string, redirectUrl?: string) => {
-      tracker.purchase({
-        product_name: initialProduct.name,
-        value: price,
-        currency,
-        order_id: orderId,
-        event_id: eventId,
-      });
+    (orderId: string, redirectUrl?: string, confirmed = true) => {
+      // Unconfirmed payments are counted by the server (CAPI) once the webhook confirms them
+      if (confirmed) {
+        tracker.purchase({
+          product_name: initialProduct.name,
+          value: price,
+          currency,
+          order_id: orderId,
+          event_id: eventId,
+        });
+      }
       // Never load upsell/success inside the popup — the host page navigates the top window
       const destination =
         redirectUrl ||
@@ -223,6 +226,7 @@ export function EmbedCheckout({ product: initialProduct, detectedCurrency, offer
             language={language}
             slug={initialProduct.slug}
             upsellUrl={initialProduct.upsell_url}
+            upsellButtonText={initialProduct.upsell_button_text}
             disabled={false}
             autoLoad
             embed

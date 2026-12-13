@@ -42,6 +42,7 @@ export async function POST(
       image_url: source.image_url,
       delivery_url: source.delivery_url,
       upsell_url: source.upsell_url,
+      upsell_button_text: source.upsell_button_text,
       back_redirect_url: source.back_redirect_url,
       regional_pricing: source.regional_pricing,
       store_name: source.store_name,

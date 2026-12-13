@@ -15,6 +15,7 @@ jest.mock("@/lib/db/orders", () => ({
   updateOrderFields: jest.fn(),
 }));
 jest.mock("@/lib/db/order-items", () => ({ createOrderItems: jest.fn() }));
+jest.mock("@/lib/db/product-offers", () => ({ getOffersByProductId: jest.fn() }));
 jest.mock("@/lib/db/product-trackers", () => ({ getProductTrackers: jest.fn().mockResolvedValue([]) }));
 jest.mock("@/lib/paystack/credentials", () => ({
   getPaystackSecretKey: jest.fn(),
@@ -29,10 +30,11 @@ jest.mock("@/lib/paystack/client", () => ({
 jest.mock("@/lib/orders/fulfill", () => ({ fulfillPaidOrder: jest.fn().mockResolvedValue(true) }));
 jest.mock("@/lib/utils/event-id", () => ({ generateEventId: () => "evt-new" }));
 
-import { chargeUpsell, confirmUpsell } from "./service";
+import { chargeUpsell, chargeUpsellCart, confirmUpsell } from "./service";
 import * as orders from "@/lib/db/orders";
 import * as products from "@/lib/db/products";
 import * as paystack from "@/lib/paystack/client";
+import * as productOffers from "@/lib/db/product-offers";
 import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 import { fulfillPaidOrder } from "@/lib/orders/fulfill";
 
@@ -83,6 +85,11 @@ const child = {
   yoco_payment_id: null,
 };
 
+const configuredOffers = [
+  { id: "offer-tv", product_id: "main-prod", slug: "tv-speaker", name: "TV and speaker", price: 99900 },
+  { id: "offer-pool", product_id: "main-prod", slug: "pool", name: "Foldable pool", price: 45900 },
+];
+
 beforeEach(() => {
   jest.clearAllMocks();
   (orders.getOrderByUpsellToken as jest.Mock).mockResolvedValue({ ...parent });
@@ -90,6 +97,7 @@ beforeEach(() => {
     Promise.resolve(id === "main-prod" ? mainProduct : offer)
   );
   (products.getProductBySlug as jest.Mock).mockResolvedValue({ ...offer });
+  (productOffers.getOffersByProductId as jest.Mock).mockResolvedValue(configuredOffers);
   (orders.getUpsellOrder as jest.Mock).mockResolvedValue(null);
   (orders.createOrder as jest.Mock).mockResolvedValue({ ...child });
   (orders.getOrderById as jest.Mock).mockResolvedValue({ ...child, order_items: [] });
@@ -227,6 +235,75 @@ describe("chargeUpsell", () => {
     const res = await chargeUpsell({ token: TOKEN, offer: "warranty", appUrl: APP });
     if (res.status !== "paid") throw new Error("expected paid");
     expect(res.next_url).toBe(`${APP}/checkout/warranty/success?lang=en&order_id=child-1`);
+  });
+});
+
+describe("chargeUpsellCart", () => {
+  it("creates one linked order using configured offer prices, not browser amounts", async () => {
+    (orders.createOrder as jest.Mock).mockResolvedValue({ ...child, id: "cart-child", product_id: "main-prod", total_amount: 145800 });
+    (orders.getOrderById as jest.Mock).mockResolvedValue({
+      ...child,
+      id: "cart-child",
+      product_id: "main-prod",
+      parent_order_id: "parent-1",
+      total_amount: 145800,
+      order_items: [],
+    });
+    (paystack.chargeAuthorization as jest.Mock).mockResolvedValue({ status: "success", amount: 145800, currency: "ZAR" });
+
+    const result = await chargeUpsellCart({
+      token: TOKEN,
+      items: [
+        { slug: "tv-speaker", quantity: 1, price: 1 },
+        { slug: "pool", quantity: 1 },
+      ],
+      next: "https://shop.example/thanks",
+      appUrl: APP,
+    });
+
+    expect(result.status).toBe("paid");
+    expect(orders.createOrder).toHaveBeenCalledWith(expect.objectContaining({
+      product_id: "main-prod",
+      parent_order_id: "parent-1",
+      total_amount: 145800,
+    }));
+    expect(paystack.chargeAuthorization).toHaveBeenCalledWith(expect.objectContaining({ amountInCents: 145800 }));
+  });
+
+  it("rejects slugs that are not configured under the original product", async () => {
+    const result = await chargeUpsellCart({
+      token: TOKEN,
+      items: [{ slug: "unlisted", quantity: 1 }],
+      appUrl: APP,
+    });
+
+    expect(result).toMatchObject({ status: "error", code: "offer_not_allowed", httpStatus: 403 });
+    expect(orders.createOrder).not.toHaveBeenCalled();
+    expect(paystack.chargeAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("does not start a new charge while an earlier cart reference is pending", async () => {
+    (orders.getUpsellOrder as jest.Mock).mockResolvedValue({
+      ...child,
+      id: "cart-child",
+      product_id: "main-prod",
+      yoco_payment_id: "existing-cart-reference",
+      tracking_params: {
+        upsell_cart_key: "offer-pool:1:45900|offer-tv:1:99900",
+      },
+    });
+    (orders.getOrderById as jest.Mock).mockResolvedValue({ ...child, id: "cart-child", order_items: [{ id: "i1" }] });
+    (paystack.verifyTransaction as jest.Mock).mockResolvedValue({ status: "pending", amount: 145800, currency: "ZAR" });
+
+    const result = await chargeUpsellCart({
+      token: TOKEN,
+      items: [{ slug: "tv-speaker", quantity: 1 }, { slug: "pool", quantity: 1 }],
+      appUrl: APP,
+    });
+
+    expect(result.status).toBe("processing");
+    expect(paystack.chargeAuthorization).not.toHaveBeenCalled();
+    expect(paystack.initializeTransaction).not.toHaveBeenCalled();
   });
 });
 

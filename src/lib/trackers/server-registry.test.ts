@@ -51,6 +51,7 @@ const makeOrder = (): OrderWithItems => ({
   upsell_token: null,
   upsell_token_expires_at: null,
   charge_lock_until: null,
+  payment_split_code: null,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
   order_items: [],

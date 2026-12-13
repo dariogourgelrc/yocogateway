@@ -16,6 +16,7 @@ const mockProduct: Product = {
   image_url: "https://example.com/img.jpg",
   delivery_url: "",
   upsell_url: null,
+  upsell_button_text: null,
   back_redirect_url: null,
   regional_pricing: {},
   store_name: "",

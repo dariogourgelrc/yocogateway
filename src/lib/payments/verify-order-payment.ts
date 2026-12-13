@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { getUserSettings } from "@/lib/db/user-settings";
 import { getWhopClient } from "@/lib/whop/sdk";
-import { verifyTransaction, isTransactionPaidFor, type PaystackAuthorization } from "@/lib/paystack/client";
+import { verifyTransaction, isTransactionPaidFor, appliedSplitCode, type PaystackAuthorization } from "@/lib/paystack/client";
 import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 import type { Order, Product } from "@/lib/supabase/types";
 
@@ -9,6 +9,8 @@ export interface PaymentVerification {
   paid: boolean;
   /** Paystack only: saved card for one-click upsells */
   authorization?: PaystackAuthorization | null;
+  /** Paystack only: split / subaccount the payment went through */
+  splitCode?: string | null;
 }
 
 /**
@@ -35,7 +37,11 @@ async function verifyPaystack(order: Order, product: Product): Promise<PaymentVe
   const secretKey = await getPaystackSecretKey(product);
   if (!secretKey) return { paid: false };
   const tx = await verifyTransaction(secretKey, order.yoco_payment_id || order.id);
-  return { paid: isTransactionPaidFor(tx, order), authorization: tx.authorization ?? null };
+  return {
+    paid: isTransactionPaidFor(tx, order),
+    authorization: tx.authorization ?? null,
+    splitCode: appliedSplitCode(tx),
+  };
 }
 
 async function verifyStripe(order: Order, product: Product, sessionId?: string | null): Promise<boolean> {

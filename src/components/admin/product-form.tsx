@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,6 +10,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
 import { OrderBumpForm, type OrderBumpData } from "./order-bump-form";
 import { generateSlug } from "@/lib/utils/slug";
+import { defaultOffersButtonText } from "@/lib/i18n/checkout-copy";
 import type {
   ProductOffer,
   ProductWithBumpsAndTrackers,
@@ -47,6 +48,9 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
     initialData?.delivery_url || ""
   );
   const [upsellUrl, setUpsellUrl] = useState(initialData?.upsell_url || "");
+  const [upsellButtonText, setUpsellButtonText] = useState(
+    initialData?.upsell_button_text || ""
+  );
   const [backRedirectUrl, setBackRedirectUrl] = useState(
     initialData?.back_redirect_url || ""
   );
@@ -106,6 +110,9 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
   const [paystackPublicKey, setPaystackPublicKey] = useState(initialData?.paystack_public_key || "");
   const [paystackSplitCode, setPaystackSplitCode] = useState(initialData?.paystack_split_code || "");
   const [copiedPaystackWebhook, setCopiedPaystackWebhook] = useState(false);
+  // The origin the admin is served from (www vs bare domain matters for webhooks)
+  const [siteOrigin, setSiteOrigin] = useState(process.env.NEXT_PUBLIC_APP_URL || "");
+  useEffect(() => setSiteOrigin(window.location.origin), []);
 
   const [orderBumps, setOrderBumps] = useState<OrderBumpData[]>(
     initialData?.order_bumps?.map((b) => ({
@@ -177,6 +184,7 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
       image_url: imageUrl,
       delivery_url: productType === "digital" ? deliveryUrl : "",
       upsell_url: upsellUrl || null,
+      upsell_button_text: upsellButtonText.trim() || null,
       back_redirect_url: backRedirectUrl || null,
       regional_pricing: Object.fromEntries(
         Object.entries(regionalPricing)
@@ -511,6 +519,20 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
               placeholder="https://example.com/back"
             />
           </div>
+
+          <div>
+            <Input
+              label="Texto do botão para as ofertas (opcional)"
+              value={upsellButtonText}
+              onChange={(e) => setUpsellButtonText(e.target.value)}
+              placeholder={defaultOffersButtonText()}
+              maxLength={60}
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              Aparece (em inglês) se a confirmação do pagamento demorar, para o cliente
+              seguir para as ofertas sem esperar. Em branco: &quot;{defaultOffersButtonText()}&quot;.
+            </p>
+          </div>
         </div>
       </Card>
 
@@ -738,12 +760,12 @@ export function ProductForm({ mode, initialData, offers = [] }: ProductFormProps
                 </p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 break-all text-gray-700">
-                    {(process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : ""))}/api/webhooks/paystack
+                    {siteOrigin}/api/webhooks/paystack
                   </code>
                   <button
                     type="button"
                     onClick={async () => {
-                      await navigator.clipboard.writeText(`${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/api/webhooks/paystack`);
+                      await navigator.clipboard.writeText(`${siteOrigin}/api/webhooks/paystack`);
                       setCopiedPaystackWebhook(true);
                       setTimeout(() => setCopiedPaystackWebhook(false), 2000);
                     }}

@@ -14,6 +14,7 @@ interface Row {
   buyer_email: string;
   product_id: string;
   parent_order_id: string | null;
+  payment_split_code?: string | null;
   products: { name: string } | null;
 }
 
@@ -25,15 +26,33 @@ export async function getDashboardOrders(
   userId: string,
   opts: { from: Date | null; productId?: string | null }
 ): Promise<DashboardOrder[]> {
+  try {
+    return await fetchOrders(userId, opts, true);
+  } catch (err) {
+    // Migration 010 not applied yet: keep the dashboard working, just without split info
+    if (err instanceof Error && err.message.includes("payment_split_code")) {
+      return fetchOrders(userId, opts, false);
+    }
+    throw err;
+  }
+}
+
+async function fetchOrders(
+  userId: string,
+  opts: { from: Date | null; productId?: string | null },
+  withSplit: boolean
+): Promise<DashboardOrder[]> {
   const supabase = createServerClient();
   const out: DashboardOrder[] = [];
+  const columns =
+    "id, status, total_amount, currency, created_at, buyer_name, buyer_email, product_id, parent_order_id, " +
+    (withSplit ? "payment_split_code, " : "") +
+    "products!inner(name, user_id)";
 
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
     let query = supabase
       .from("orders")
-      .select(
-        "id, status, total_amount, currency, created_at, buyer_name, buyer_email, product_id, parent_order_id, products!inner(name, user_id)"
-      )
+      .select(columns)
       .eq("products.user_id", userId)
       .order("created_at", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -57,6 +76,7 @@ export async function getDashboardOrders(
         product_id: r.product_id,
         product_name: r.products?.name || "—",
         parent_order_id: r.parent_order_id,
+        payment_split_code: r.payment_split_code ?? null,
       });
     }
     if (rows.length < PAGE_SIZE) break;

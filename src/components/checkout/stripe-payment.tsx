@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadStripe } from "@stripe/stripe-js";
 import {
   EmbeddedCheckoutProvider,
@@ -9,7 +9,8 @@ import {
 import { WhopCheckoutEmbed } from "@whop/checkout/react";
 import { Button } from "@/components/ui/button";
 import type { ShippingInfo } from "./shipping-form";
-import { getCheckoutCopy, type CheckoutLanguage } from "@/lib/i18n/checkout-copy";
+import { confirmingButtonText, getCheckoutCopy, type CheckoutLanguage } from "@/lib/i18n/checkout-copy";
+import { PaymentConfirming } from "./payment-confirming";
 
 interface StripePaymentProps {
   productId: string;
@@ -21,6 +22,8 @@ interface StripePaymentProps {
   currency: string;
   slug: string;
   upsellUrl: string | null;
+  /** Product's label for the "go to the offers" button while confirming (null = default) */
+  upsellButtonText?: string | null;
   disabled: boolean;
   autoLoad?: boolean;
   embed?: boolean;
@@ -32,8 +35,12 @@ interface StripePaymentProps {
   trackingParams: Record<string, unknown>;
   eventId: string;
   onPaymentStart: () => void;
-  /** redirectUrl: where the server says to go next (upsell page with its token, or success) */
-  onPaymentSuccess: (orderId: string, redirectUrl?: string) => void;
+  /**
+   * redirectUrl: where the server says to go next (upsell page with its token, or success).
+   * confirmed: false when the buyer moved on before the provider confirmed the payment
+   * (the webhook finishes the order) — don't count it as a Purchase in the browser.
+   */
+  onPaymentSuccess: (orderId: string, redirectUrl?: string, confirmed?: boolean) => void;
   onPaymentFailure: (error: string) => void;
 }
 
@@ -45,6 +52,8 @@ export function StripePayment({
   customPrice,
   language = "en",
   currency,
+  upsellUrl,
+  upsellButtonText,
   disabled,
   autoLoad,
   embed,
@@ -66,6 +75,8 @@ export function StripePayment({
   const [paystackSession, setPaystackSession] = useState<{ accessCode: string; orderId: string } | null>(null);
   const [paystackOpen, setPaystackOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Set once the buyer finished paying in-page: shows the "verifying your purchase" screen
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +90,7 @@ export function StripePayment({
     async (orderId: string, attempts: number): Promise<string | null> => {
       const url = `/api/payment-callback?format=json&order_id=${orderId}&lang=${language}`;
       for (let attempt = 0; attempt < attempts; attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
         try {
           const res = await fetch(url);
           if (res.ok) {
@@ -88,38 +100,65 @@ export function StripePayment({
         } catch {
           // network blip — retry
         }
-        await new Promise((r) => setTimeout(r, 1500));
       }
       return null;
     },
     [language]
   );
 
-  const handleWhopComplete = useCallback(
-    async (orderId: string) => {
-      setLoading(true);
-      const next = await confirmPayment(orderId, 6);
-      // Whop's own embed already confirmed the charge; if our check is still lagging,
-      // let the buyer through — the webhook marks the order paid and emails them.
-      onPaymentSuccess(orderId, next || undefined);
-    },
-    [confirmPayment, onPaymentSuccess]
-  );
+  // Whop's own embed already confirmed the charge; our check may lag — the
+  // confirming screen waits for it and lets the buyer move on if it's slow.
+  const handleWhopComplete = useCallback((orderId: string) => {
+    setConfirmingOrderId(orderId);
+  }, []);
 
-  const handlePaystackComplete = useCallback(
-    async (orderId: string) => {
+  // Paystack's popup doesn't always report back: with 3D Secure the bank page can
+  // open in a separate window, and the buyer may close the popup after paying there.
+  // So while the popup is open we also ask the server (which asks Paystack) every
+  // few seconds, and once more when it's closed. Whoever sees the payment first wins.
+  const pollRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
+  const stopPolling = useCallback(() => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+  useEffect(() => stopPolling, [stopPolling]);
+
+  const succeed = useCallback(
+    (orderId: string, next: string, confirmed = true) => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      stopPolling();
       setPaystackOpen(false);
       setLoading(true);
-      const next = await confirmPayment(orderId, 4);
-      if (next !== null) {
-        onPaymentSuccess(orderId, next || undefined);
-        return;
-      }
-      setLoading(false);
-      setError(copy.paymentNotConfirmed);
-      onPaymentFailure("Paystack payment could not be verified");
+      onPaymentSuccess(orderId, next || undefined, confirmed);
     },
-    [confirmPayment, onPaymentSuccess, onPaymentFailure, copy.paymentNotConfirmed]
+    [onPaymentSuccess, stopPolling]
+  );
+
+  // Paystack says it's paid — show the confirming screen until our server agrees
+  const handlePaystackComplete = useCallback(
+    (orderId: string) => {
+      stopPolling();
+      setPaystackOpen(false);
+      setConfirmingOrderId(orderId);
+    },
+    [stopPolling]
+  );
+
+  const startPolling = useCallback(
+    (orderId: string) => {
+      stopPolling();
+      const startedAt = Date.now();
+      pollRef.current = window.setInterval(async () => {
+        if (Date.now() - startedAt > 15 * 60 * 1000) return stopPolling();
+        const next = await confirmPayment(orderId, 1);
+        if (next !== null) succeed(orderId, next);
+      }, 5000);
+    },
+    [confirmPayment, succeed, stopPolling]
   );
 
   const openPaystack = useCallback(
@@ -134,18 +173,24 @@ export function StripePayment({
         new PaystackPop().resumeTransaction(session.accessCode, {
           onLoad: () => setLoading(false),
           onSuccess: () => handlePaystackComplete(session.orderId),
-          onCancel: () => {
+          onCancel: async () => {
+            stopPolling();
             setPaystackOpen(false);
+            // Closed after paying (e.g. 3DS finished in another window)? Check before saying "cancelled".
+            const next = await confirmPayment(session.orderId, 2);
+            if (next !== null) return succeed(session.orderId, next);
             setLoading(false);
             setNotice(copy.paymentCancelled);
           },
           onError: (err) => {
+            stopPolling();
             setPaystackOpen(false);
             setLoading(false);
             setError(copy.paymentFailed);
             onPaymentFailure(err?.message || "Paystack failed to load");
           },
         });
+        startPolling(session.orderId);
       } catch (err) {
         setPaystackOpen(false);
         setLoading(false);
@@ -153,7 +198,16 @@ export function StripePayment({
         onPaymentFailure(err instanceof Error ? err.message : "Paystack failed to load");
       }
     },
-    [handlePaystackComplete, onPaymentFailure, copy.paymentCancelled, copy.paymentFailed]
+    [
+      handlePaystackComplete,
+      confirmPayment,
+      succeed,
+      startPolling,
+      stopPolling,
+      onPaymentFailure,
+      copy.paymentCancelled,
+      copy.paymentFailed,
+    ]
   );
 
   const handlePay = useCallback(async () => {
@@ -242,6 +296,19 @@ export function StripePayment({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLoad, disabled]);
+
+  if (confirmingOrderId) {
+    const orderId = confirmingOrderId;
+    return (
+      <PaymentConfirming
+        statusUrl={`/api/payment-callback?format=json&fallback=1&order_id=${encodeURIComponent(orderId)}&lang=${language}`}
+        buttonText={confirmingButtonText(upsellUrl, upsellButtonText)}
+        onConfirmed={(url) => succeed(orderId, url)}
+        // Unconfirmed: the parent falls back to the upsell/success URL if the server never answered
+        onContinue={(url) => succeed(orderId, url || "", false)}
+      />
+    );
+  }
 
   // Show embedded checkout once we have the client secret
   if (clientSecret && stripePromise) {

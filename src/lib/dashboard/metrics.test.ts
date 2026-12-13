@@ -28,6 +28,7 @@ function order(partial: Partial<DashboardOrder>): DashboardOrder {
     product_id: "p1",
     product_name: "Aircon",
     parent_order_id: null,
+    payment_split_code: null,
     ...partial,
   };
 }
@@ -69,7 +70,7 @@ describe("periods and time zone", () => {
 
 describe("computeDashboard", () => {
   const orders = [
-    order({ total_amount: 34900 }),
+    order({ total_amount: 34900, payment_split_code: "SPL_abc" }),
     order({ total_amount: 9900, product_id: "p2", product_name: "Warranty", parent_order_id: "o1" }),
     order({ status: "pending", total_amount: 34900, created_at: "2026-12-13T09:00:00Z" }), // pending
     order({ status: "pending", total_amount: 34900, created_at: "2026-12-10T09:00:00Z" }), // abandoned
@@ -85,6 +86,7 @@ describe("computeDashboard", () => {
     expect(d.pending).toEqual({ count: 1, amount: 34900 });
     expect(d.cancelled).toEqual({ count: 2, amount: 39900 });
     expect(d.upsell).toEqual({ count: 1, amount: 9900 });
+    expect(d.split).toEqual({ count: 1, amount: 34900 });
     expect(d.approvalRate).toBe(0.5);
     expect(d.averageTicket).toBe(22400);
   });

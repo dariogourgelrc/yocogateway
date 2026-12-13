@@ -1,4 +1,5 @@
 import { getProductById, getProductBySlug, type ResolvedProduct } from "@/lib/db/products";
+import { getOffersByProductId } from "@/lib/db/product-offers";
 import {
   acquireChargeLock,
   createOrder,
@@ -55,7 +56,7 @@ function fail(code: string, message: string, httpStatus = 400): UpsellResult {
 
 interface Context {
   parent: Order;
-  parentProduct: Product;
+  parentProduct: ProductWithBumpsAndTrackers;
   token: string;
   appUrl: string;
   next: string | null;
@@ -152,6 +153,14 @@ async function getOrCreateChild(ctx: Context, offer: ResolvedProduct): Promise<O
   }
 }
 
+/** Best effort: the dashboard's split badge must never break a charge. */
+async function recordSplit(orderId: string, splitCode: string | null): Promise<void> {
+  if (!splitCode) return;
+  await updateOrderFields(orderId, { payment_split_code: splitCode }).catch((err) =>
+    console.error("Upsell: saving split code failed:", err)
+  );
+}
+
 async function openPopup(
   ctx: Context,
   child: Order,
@@ -169,6 +178,7 @@ async function openPopup(
     metadata: { order_id: child.id, parent_order_id: ctx.parent.id, upsell: true },
   });
   await updateOrderFields(child.id, { yoco_payment_id: reference });
+  await recordSplit(child.id, splitCode);
   return { status: "action_required", order_id: child.id, access_code: tx.access_code };
 }
 
@@ -224,6 +234,7 @@ export async function chargeUpsell(input: {
     if (canChargeSilently) {
       const reference = `${child.id}-${Date.now().toString(36)}`;
       await updateOrderFields(child.id, { yoco_payment_id: reference });
+      await recordSplit(child.id, offerSplit);
 
       let tx: (PaystackTransaction & { paused?: boolean }) | null = null;
       try {
@@ -261,6 +272,235 @@ export async function chargeUpsell(input: {
     }
 
     return await openPopup(ctx, child, offerKey, offerSplit);
+  } finally {
+    await releaseChargeLock(child.id).catch(() => {});
+  }
+}
+
+export interface UpsellCartItemInput {
+  slug: string;
+  quantity: number;
+}
+
+/**
+ * Charges several configured offers as one upsell order. Offer names and prices
+ * are always loaded from product_offers on the original product; values sent by
+ * the external page are used only to select slugs and quantities.
+ */
+export async function chargeUpsellCart(input: {
+  token: unknown;
+  items: unknown;
+  next?: unknown;
+  appUrl: string;
+}): Promise<UpsellResult> {
+  const ctx = await loadContext(input.token, input.next, input.appUrl);
+  if (isResult(ctx)) return ctx;
+
+  if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20) {
+    return fail("invalid_cart", "Choose between 1 and 20 offer items.");
+  }
+
+  const selected = new Map<string, number>();
+  for (const raw of input.items) {
+    if (!raw || typeof raw !== "object") return fail("invalid_cart", "An offer item is invalid.");
+    const item = raw as Partial<UpsellCartItemInput>;
+    if (typeof item.slug !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(item.slug)) {
+      return fail("invalid_cart", "An offer slug is invalid.");
+    }
+    if (!Number.isSafeInteger(item.quantity) || (item.quantity as number) < 1 || (item.quantity as number) > 5) {
+      return fail("invalid_cart", "Each offer quantity must be between 1 and 5.");
+    }
+    if (selected.has(item.slug)) return fail("invalid_cart", "Each offer can appear only once in the cart.");
+    selected.set(item.slug, item.quantity as number);
+  }
+
+  const availableOffers = await getOffersByProductId(ctx.parentProduct.id);
+  const offersBySlug = new Map(availableOffers.map((offer) => [offer.slug, offer]));
+  const lines = [...selected.entries()].map(([slug, quantity]) => {
+    const offer = offersBySlug.get(slug);
+    return offer ? { offer, quantity } : null;
+  });
+  if (lines.some((line) => !line)) {
+    return fail("offer_not_allowed", "One or more selected offers are not configured for this product.", 403);
+  }
+
+  const validLines = lines as Array<{
+    offer: Awaited<ReturnType<typeof getOffersByProductId>>[number];
+    quantity: number;
+  }>;
+  const unitCount = validLines.reduce((sum, line) => sum + line.quantity, 0);
+  if (unitCount > 25) return fail("invalid_cart", "The cart may contain at most 25 items.");
+
+  let currency;
+  try {
+    currency = resolvePaystackCurrency(ctx.parent.currency);
+  } catch {
+    return fail("currency", `Currency ${ctx.parent.currency} is not supported by Paystack.`);
+  }
+
+  const total = validLines.reduce((sum, line) => sum + line.offer.price * line.quantity, 0);
+  if (!Number.isSafeInteger(total) || total <= 0) return fail("invalid_cart", "The cart total is invalid.");
+
+  const cartKey = validLines
+    .map(({ offer, quantity }) => `${offer.id}:${quantity}:${offer.price}`)
+    .sort()
+    .join("|");
+  const existing = await getUpsellOrder(ctx.parent.id, ctx.parentProduct.id);
+  if (existing?.status === "paid") {
+    return { status: "already_paid", order_id: existing.id, next_url: nextUrlFor(ctx, ctx.parentProduct, existing) };
+  }
+  if (existing) {
+    const existingCartKey = (existing.tracking_params as unknown as Record<string, unknown>)?.upsell_cart_key;
+    if (existingCartKey !== cartKey) {
+      return fail("cart_already_started", "A different offer cart has already been started for this purchase.", 409);
+    }
+  }
+
+  if (ctx.parentProduct.type === "physical" && !ctx.parent.shipping_address) {
+    return fail("shipping_required", "This offer needs a delivery address from the original purchase.");
+  }
+
+  let child: Order;
+  if (existing) {
+    child = existing;
+  } else {
+    try {
+      child = await createOrder({
+        product_id: ctx.parentProduct.id,
+        yoco_payment_id: null,
+        status: "pending",
+        buyer_name: ctx.parent.buyer_name,
+        buyer_email: ctx.parent.buyer_email,
+        buyer_phone: ctx.parent.buyer_phone,
+        total_amount: total,
+        currency: ctx.parent.currency,
+        tracking_params: {
+          ...ctx.parent.tracking_params,
+          event_id: generateEventId(),
+          upsell_cart_key: cartKey,
+        } as Order["tracking_params"],
+        shipping_address: ctx.parentProduct.type === "physical" ? ctx.parent.shipping_address : null,
+        parent_order_id: ctx.parent.id,
+      });
+    } catch (err) {
+      // Another request may have created the single cart order concurrently.
+      const raced = await getUpsellOrder(ctx.parent.id, ctx.parentProduct.id);
+      if (!raced) throw err;
+      const racedKey = (raced.tracking_params as unknown as Record<string, unknown>)?.upsell_cart_key;
+      if (racedKey !== cartKey) {
+        return fail("cart_already_started", "A different offer cart has already been started for this purchase.", 409);
+      }
+      child = raced;
+    }
+  }
+
+  // Store one order line per unit so existing admin and tracker integrations can
+  // continue to report each selected offer without trusting browser-sent prices.
+  const fullChild = await getOrderById(child.id);
+  if (!fullChild?.order_items?.length) {
+    await createOrderItems(
+      validLines.flatMap(({ offer, quantity }) =>
+        Array.from({ length: quantity }, () => ({
+          order_id: child.id,
+          type: "product" as const,
+          reference_id: offer.id,
+          name: offer.name,
+          price: offer.price,
+        }))
+      )
+    );
+  }
+
+  if (child.status === "paid") {
+    return { status: "already_paid", order_id: child.id, next_url: nextUrlFor(ctx, ctx.parentProduct, child) };
+  }
+  if (!(await acquireChargeLock(child.id))) {
+    return { status: "processing", order_id: child.id, next_url: nextUrlFor(ctx, ctx.parentProduct, child) };
+  }
+
+  const nextUrl = nextUrlFor(ctx, ctx.parentProduct, child);
+  const secretKey = await getPaystackSecretKey(ctx.parentProduct);
+  if (!secretKey) {
+    await releaseChargeLock(child.id).catch(() => {});
+    return fail("not_configured", "Paystack isn't configured for this product.", 500);
+  }
+  const splitCode = await getPaystackSplitCode(ctx.parentProduct);
+
+  try {
+    // If an earlier request may have reached Paystack, verify that same reference
+    // before ever attempting another charge.
+    if (child.yoco_payment_id) {
+      const prior = await verifyTransaction(secretKey, child.yoco_payment_id).catch(() => null);
+      if (!prior) return { status: "processing", order_id: child.id, next_url: nextUrl };
+      if (prior.status === "success") {
+        if (!isTransactionPaidFor(prior, child)) {
+          return fail("payment_mismatch", "The payment amount or currency did not match the offer cart.", 402);
+        }
+        await finalize(child, ctx.parentProduct);
+        const fresh = await getOrderById(child.id);
+        return {
+          status: "paid",
+          order_id: child.id,
+          next_url: nextUrl,
+          purchase: fresh ? purchaseInfo(fresh, ctx.parentProduct) : undefined,
+        };
+      }
+      if (IN_FLIGHT.includes(prior.status)) {
+        return { status: "processing", order_id: child.id, next_url: nextUrl };
+      }
+    }
+
+    const parentKey = await getPaystackSecretKey(ctx.parentProduct);
+    const canChargeSilently =
+      !!ctx.parent.payment_authorization_code &&
+      ctx.parent.payment_authorization_reusable &&
+      parentKey === secretKey;
+
+    if (canChargeSilently) {
+      const reference = `${child.id}-${Date.now().toString(36)}`;
+      await updateOrderFields(child.id, { yoco_payment_id: reference });
+
+      let tx: (PaystackTransaction & { paused?: boolean }) | null = null;
+      let uncertain = false;
+      try {
+        tx = await chargeAuthorization({
+          secretKey,
+          authorizationCode: ctx.parent.payment_authorization_code!,
+          email: ctx.parent.buyer_email,
+          amountInCents: child.total_amount,
+          currency,
+          reference,
+          splitCode,
+          metadata: { order_id: child.id, parent_order_id: ctx.parent.id, upsell: true, cart: true },
+        });
+      } catch (err) {
+        console.error("Upsell cart: charge_authorization failed:", err);
+        uncertain = true;
+        tx = await verifyTransaction(secretKey, reference).catch(() => null);
+      }
+
+      if (tx && tx.status === "success") {
+        if (!isTransactionPaidFor(tx, child)) {
+          return fail("payment_mismatch", "The payment amount or currency did not match the offer cart.", 402);
+        }
+        await finalize(child, ctx.parentProduct);
+        const fresh = await getOrderById(child.id);
+        return {
+          status: "paid",
+          order_id: child.id,
+          next_url: nextUrl,
+          purchase: fresh ? purchaseInfo(fresh, ctx.parentProduct) : undefined,
+        };
+      }
+      if (tx && IN_FLIGHT.includes(tx.status) && !tx.paused) {
+        return { status: "processing", order_id: child.id, next_url: nextUrl };
+      }
+      if (uncertain && !tx) {
+        return { status: "processing", order_id: child.id, next_url: nextUrl };
+      }
+    }
+
+    return await openPopup(ctx, child, secretKey, splitCode);
   } finally {
     await releaseChargeLock(child.id).catch(() => {});
   }

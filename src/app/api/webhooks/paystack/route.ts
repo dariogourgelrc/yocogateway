@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fulfillPaidOrder } from "@/lib/orders/fulfill";
 import { verifyPaystackSignature, type PaystackWebhookEvent } from "@/lib/paystack/verify-webhook";
-import { isTransactionPaidFor } from "@/lib/paystack/client";
+import { appliedSplitCode, isTransactionPaidFor } from "@/lib/paystack/client";
 import { getPaystackSecretKey } from "@/lib/paystack/credentials";
 import { getOrderById, getOrderByPaymentId, updateOrderFields } from "@/lib/db/orders";
 import { getProductById } from "@/lib/db/products";
@@ -77,6 +77,13 @@ export async function POST(request: NextRequest) {
         payment_authorization_code: auth.authorization_code,
         payment_authorization_reusable: !!auth.reusable,
       }).catch((err) => console.error("Paystack webhook: saving authorization failed:", err));
+    }
+
+    const split = appliedSplitCode(event.data);
+    if (split && split !== order.payment_split_code) {
+      await updateOrderFields(order.id, { payment_split_code: split }).catch((err) =>
+        console.error("Paystack webhook: saving split code failed:", err)
+      );
     }
 
     // Mark paid + buyer email/WhatsApp, unless payment-callback already did

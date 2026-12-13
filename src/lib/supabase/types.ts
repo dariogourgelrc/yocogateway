@@ -23,6 +23,8 @@ export interface Product {
   image_url: string;
   delivery_url: string;
   upsell_url: string | null;
+  /** Button shown while the purchase is being confirmed (migration 011); null = default text */
+  upsell_button_text: string | null;
   back_redirect_url: string | null;
   regional_pricing: Record<string, number>; // e.g. {"ZAR": 9700, "BWP": 8500}
   store_name: string;
@@ -116,6 +118,8 @@ export interface Order {
   upsell_token: string | null;
   upsell_token_expires_at: string | null;
   charge_lock_until: string | null;
+  // Paystack split (SPL_...) or subaccount (ACCT_...) the payment went through (migration 010)
+  payment_split_code: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -164,7 +168,8 @@ type OrderUpsellFields =
   | "payment_authorization_reusable"
   | "upsell_token"
   | "upsell_token_expires_at"
-  | "charge_lock_until";
+  | "charge_lock_until"
+  | "payment_split_code";
 export type OrderInsert = Omit<Order, "id" | "created_at" | "updated_at" | OrderUpsellFields> &
   Partial<Pick<Order, OrderUpsellFields>>;
 export type OrderItemInsert = Omit<OrderItem, "id" | "created_at">;
