@@ -13,10 +13,12 @@ export async function sendWhatsAppConfirmation(
   }
 
   // Format phone number: ensure it starts with country code, no + prefix
-  const phone = order.buyer_phone.replace(/^\+/, "").replace(/\D/g, "");
+  const phone = (order.buyer_phone || "").replace(/^\+/, "").replace(/\D/g, "");
+  // The phone is optional at checkout — nothing to send to
+  if (!phone) return;
 
   const message = [
-    `Hi ${order.buyer_name}! ✅`,
+    order.buyer_name ? `Hi ${order.buyer_name}! ✅` : `Hi! ✅`,
     ``,
     `Your purchase of *${product.name}* has been confirmed.`,
     product.delivery_url

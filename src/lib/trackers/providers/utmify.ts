@@ -85,9 +85,10 @@ async function buildPayload(
         : null,
     refundedAt: null,
     customer: {
-      name: order.buyer_name,
+      // Name and phone are optional at checkout
+      name: order.buyer_name || order.buyer_email.split("@")[0],
       email: order.buyer_email,
-      phone: order.buyer_phone,
+      phone: order.buyer_phone || null,
       document: null,
     },
     products: productItems,

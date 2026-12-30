@@ -35,12 +35,7 @@ export const FacebookCAPITracker: ServerTrackerProvider = {
           event_time: Math.floor(Date.now() / 1000),
           event_id: eventId || order.id,
           action_source: "website",
-          user_data: {
-            em: [sha256(order.buyer_email)],
-            ph: [sha256(order.buyer_phone)],
-            fn: [sha256(order.buyer_name.split(" ")[0] || "")],
-            ln: [sha256(order.buyer_name.split(" ").slice(1).join(" ") || "")],
-          },
+          user_data: userData(order),
           custom_data: {
             value: order.total_amount / 100,
             currency: order.currency,
@@ -70,3 +65,15 @@ export const FacebookCAPITracker: ServerTrackerProvider = {
     }
   },
 };
+
+/** Hashed buyer fields; name and phone are optional at checkout, so blanks are left out. */
+function userData(order: { buyer_email: string; buyer_phone: string; buyer_name: string }) {
+  const name = (order.buyer_name || "").trim();
+  const first = name.split(/\s+/)[0] || "";
+  const last = name.split(/\s+/).slice(1).join(" ");
+  const data: Record<string, string[]> = { em: [sha256(order.buyer_email)] };
+  if (order.buyer_phone) data.ph = [sha256(order.buyer_phone)];
+  if (first) data.fn = [sha256(first)];
+  if (last) data.ln = [sha256(last)];
+  return data;
+}

@@ -53,10 +53,9 @@ function parseInit(
   const rawBuyer = (data.buyer ?? {}) as Record<string, unknown>;
   const buyer = { name: str(rawBuyer.name), email: str(rawBuyer.email).toLowerCase(), phone: str(rawBuyer.phone) };
   const errors: string[] = [];
-  if (!buyer.name) errors.push("buyer.name is required");
+  // Only the email is required (Paystack needs it); name and phone are optional
   if (!buyer.email) errors.push("buyer.email is required");
   else if (!EMAIL_PATTERN.test(buyer.email)) errors.push("buyer.email is not a valid email");
-  if (!buyer.phone) errors.push("buyer.phone is required");
 
   let shipping: ShippingInfo | undefined;
   if (isPhysical) {

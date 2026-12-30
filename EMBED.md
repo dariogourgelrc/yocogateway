@@ -1,12 +1,12 @@
 # Checkout em popup: como enviar os dados da página externa
 
-Na sua página externa, o cliente preenche os dados dele (nome, e-mail, telefone e, para produto físico, o endereço) e clica no botão de compra. Abre-se um popup que mostra **apenas o preço do produto e o campo do cartão**. O cliente não digita mais nada além do cartão.
+Na sua página externa, o cliente preenche os dados dele (só o **e-mail** é obrigatório; nome e telefone são opcionais; para produto físico, o endereço) e clica no botão de compra. Abre-se um popup que mostra **apenas o preço do produto e o campo do cartão**. O cliente não digita mais nada além do cartão.
 
 ```
 Página externa                          Popup (nosso checkout)
 ──────────────                          ──────────────────────
 Cliente preenche nome, e-mail,   ──►    Mostra: foto, nome e preço do produto
-telefone (e endereço)                   + formulário do cartão (Stripe/Whop)
+telefone (e endereço)                   + pagamento (Stripe/Whop/Paystack)
 Clica em "Comprar"                      Cliente paga
                                  ◄──    Página externa vai para o upsell
                                         ou para a página de obrigado
@@ -31,13 +31,13 @@ O **slug** do produto é a última parte do link do checkout:
 
 ## 2. Os dados que o checkout espera
 
-### Dados do cliente (obrigatórios em todos os produtos)
+### Dados do cliente
 
 | Campo   | Obrigatório | Formato                                                        | Exemplo            |
 |---------|-------------|----------------------------------------------------------------|--------------------|
-| `name`  | Sim         | Nome completo                                                  | `Maria Silva`      |
-| `email` | Sim         | E-mail válido                                                  | `maria@email.com`  |
-| `phone` | Sim         | **Com código do país**. É usado na confirmação por WhatsApp.   | `+27821234567`     |
+| `email` | **Sim**     | E-mail válido. A Paystack exige e-mail para cobrar.            | `maria@email.com`  |
+| `name`  | Não         | Nome completo. Usado nos e-mails e melhora o Pixel/CAPI.       | `Maria Silva`      |
+| `phone` | Não         | **Com código do país**. Sem ele não há confirmação por WhatsApp. | `+27821234567`   |
 
 ### Endereço (obrigatório só para produtos físicos)
 
@@ -70,9 +70,10 @@ Se a página já tem um formulário, basta que os campos tenham os **nomes (`nam
 
 ```html
 <form>
-  <input name="name"  placeholder="Nome completo" required>
   <input name="email" type="email" placeholder="E-mail" required>
-  <input name="phone" placeholder="Telefone com código do país" required>
+  <!-- Opcionais: -->
+  <input name="name"  placeholder="Nome completo">
+  <input name="phone" placeholder="Telefone com código do país">
 
   <!-- Só para produto físico -->
   <input name="address_line" placeholder="Rua e número" required>
@@ -134,8 +135,9 @@ Dá para misturar com a Forma A: o que estiver no atributo do botão tem priorid
   document.querySelector("#meu-botao").addEventListener("click", function () {
     CheckoutPopup.open("curso-x", {
       buyer: {
-        name: "Maria Silva",
         email: "maria@email.com",
+        // Opcionais:
+        name: "Maria Silva",
         phone: "+27821234567",
       },
       // Só para produto físico:
@@ -195,7 +197,7 @@ O script escreve no **console do navegador** (F12 → Console) o motivo exato de
 
 | Situação                                             | Causa provável                                                     |
 |------------------------------------------------------|--------------------------------------------------------------------|
-| Clico e nada acontece                                | Falta nome, e-mail ou telefone, ou o e-mail é inválido. Veja o console. |
+| Clico e nada acontece                                | Falta o e-mail, ou o e-mail é inválido. Veja o console. |
 | Popup abre com "Não conseguimos carregar seus dados" | Produto físico sem endereço completo, ou preço livre sem `amount`. |
 | Popup mostra erro 404                                | Slug errado.                                                       |
 | O botão abre a página normal do checkout             | O script `embed.js` não foi carregado na página.                   |
@@ -211,9 +213,7 @@ O script escreve no **console do navegador** (F12 → Console) o motivo exato de
   <h1>Curso X</h1>
 
   <form>
-    <input name="name"  placeholder="Nome completo" required>
     <input name="email" type="email" placeholder="E-mail" required>
-    <input name="phone" placeholder="+27 82 123 4567" required>
     <button type="submit" data-checkout="curso-x" data-lang="pt">Quero comprar</button>
   </form>
 

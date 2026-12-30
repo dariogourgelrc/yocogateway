@@ -167,10 +167,9 @@ export function CheckoutPage({ product: initialProduct, detectedCurrency, offerI
       shippingAddress.postal_code.trim() !== "" &&
       shippingAddress.country.trim() !== "");
 
+  // Name and phone are optional; the email is what the payment provider needs
   const formValid =
-    buyerInfo.name.trim() !== "" &&
     buyerInfo.email.trim() !== "" &&
-    buyerInfo.phone.trim() !== "" &&
     (!flexiblePricing || customPriceIsValid) &&
     shippingValid;
 

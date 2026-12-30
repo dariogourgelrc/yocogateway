@@ -190,12 +190,16 @@ describe("POST /api/checkout/[productId]", () => {
   });
 
   // --- Validation ---
-  it("returns 400 when buyer_name is missing", async () => {
+  // Only the email is required (Paystack needs it); name and phone are optional
+  it("accepts an order without buyer_name or buyer_phone", async () => {
     const res = await POST(
-      makeRequest({ ...validBody, buyer_name: "" }),
+      makeRequest({ ...validBody, buyer_name: "", buyer_phone: "" }),
       { params }
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    expect(createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ buyer_name: "", buyer_phone: "" })
+    );
   });
 
   it("returns 400 when buyer_email is missing", async () => {
@@ -215,14 +219,6 @@ describe("POST /api/checkout/[productId]", () => {
 
     expect(res.status).toBe(400);
     expect(json.error).toBe("Invalid email address");
-  });
-
-  it("returns 400 when buyer_phone is missing", async () => {
-    const res = await POST(
-      makeRequest({ ...validBody, buyer_phone: "" }),
-      { params }
-    );
-    expect(res.status).toBe(400);
   });
 
   // --- Security: server-side price calculation ---

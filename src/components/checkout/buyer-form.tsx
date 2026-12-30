@@ -24,12 +24,11 @@ export function BuyerForm({ value, onChange, errors, language = "en" }: BuyerFor
     <div className="space-y-4">
       <h2 className="text-lg font-semibold text-gray-900">{copy.details}</h2>
       <Input
-        label={copy.fullName}
+        label={`${copy.fullName} (${copy.optional})`}
         value={value.name}
         onChange={(e) => update("name", e.target.value)}
         placeholder="John Doe"
         error={errors?.name}
-        required
       />
       <Input
         label={copy.email}
@@ -41,13 +40,12 @@ export function BuyerForm({ value, onChange, errors, language = "en" }: BuyerFor
         required
       />
       <Input
-        label={copy.phone}
+        label={`${copy.phone} (${copy.optional})`}
         type="tel"
         value={value.phone}
         onChange={(e) => update("phone", e.target.value)}
         placeholder="+264 81 123 4567"
         error={errors?.phone}
-        required
       />
     </div>
   );

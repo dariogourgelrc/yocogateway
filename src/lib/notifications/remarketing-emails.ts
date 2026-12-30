@@ -22,7 +22,7 @@ const EMAIL_CONFIGS = [
       `Did you forget something? — ${productName}`,
     heading: "You left something behind!",
     message: (name: string, productName: string) =>
-      `Hi ${name}, we noticed you started your purchase of <strong>${productName}</strong> but didn't finish. No worries — your order is still waiting for you.`,
+      `${name ? `Hi ${name}` : "Hi there"}, we noticed you started your purchase of <strong>${productName}</strong> but didn't finish. No worries — your order is still waiting for you.`,
     cta: "Complete Your Purchase",
     footer:
       "This is just a friendly reminder. If you changed your mind, no action is needed.",
@@ -33,7 +33,7 @@ const EMAIL_CONFIGS = [
       `Your order is still waiting — ${productName}`,
     heading: "Don't miss out!",
     message: (name: string, productName: string) =>
-      `Hi ${name}, your purchase of <strong>${productName}</strong> is still waiting for you. Complete your order now and get instant access.`,
+      `${name ? `Hi ${name}` : "Hi there"}, your purchase of <strong>${productName}</strong> is still waiting for you. Complete your order now and get instant access.`,
     cta: "Finish My Order",
     footer:
       "Many customers who come back love their purchase. Don't let this slip away.",
@@ -44,7 +44,7 @@ const EMAIL_CONFIGS = [
       `Last chance — ${productName}`,
     heading: "Final reminder",
     message: (name: string, productName: string) =>
-      `Hi ${name}, this is your last reminder about <strong>${productName}</strong>. After this, we won't send any more emails about this order.`,
+      `${name ? `Hi ${name}` : "Hi there"}, this is your last reminder about <strong>${productName}</strong>. After this, we won't send any more emails about this order.`,
     cta: "Get It Now",
     footer:
       "This is the last email we'll send about this order. We hope to see you!",

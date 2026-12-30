@@ -70,7 +70,7 @@ async function sendDigitalConfirmationEmail(
 
           <div style="background:#ffffff;padding:30px;border-radius:0 0 12px 12px;box-shadow:0 2px 8px rgba(0,0,0,0.06);">
             <p style="font-size:16px;color:#1f2937;margin:0 0 20px;">
-              Hi <strong>${order.buyer_name}</strong>, thank you for your purchase!
+              ${order.buyer_name ? `Hi <strong>${order.buyer_name}</strong>, thank` : "Thank"} you for your purchase!
             </p>
 
             <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:20px;margin-bottom:24px;">
@@ -163,7 +163,7 @@ async function sendPhysicalConfirmationEmail(
           <!-- Header -->
           <div style="background:linear-gradient(135deg,#6366f1,#4f46e5);border-radius:12px 12px 0 0;padding:40px 30px;text-align:center;">
             <div style="font-size:52px;margin-bottom:12px;">🎉</div>
-            <h1 style="color:#ffffff;font-size:26px;margin:0;font-weight:700;">Congratulations, ${order.buyer_name}!</h1>
+            <h1 style="color:#ffffff;font-size:26px;margin:0;font-weight:700;">Congratulations${order.buyer_name ? `, ${order.buyer_name}` : ""}!</h1>
             <p style="color:#e0e7ff;font-size:15px;margin:10px 0 0;">Your order has been confirmed. Get ready!</p>
           </div>
 

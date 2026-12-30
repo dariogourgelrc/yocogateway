@@ -124,10 +124,9 @@
 
     var init = buildInit(opts);
     var errors = [];
-    if (!init.buyer.name) errors.push("buyer.name is required");
+    // Only the email is required (the payment provider needs it); name and phone are optional
     if (!init.buyer.email) errors.push("buyer.email is required");
     else if (!EMAIL_PATTERN.test(init.buyer.email)) errors.push("buyer.email is not a valid email");
-    if (!init.buyer.phone) errors.push("buyer.phone is required");
     if (errors.length) return fail(slug, errors);
 
     if (state) close();

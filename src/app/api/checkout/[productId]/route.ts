@@ -31,9 +31,11 @@ export async function POST(
     const buyerEmail = (body.buyer_email || "").trim().toLowerCase();
     const buyerPhone = (body.buyer_phone || "").trim();
 
-    if (!buyerName || !buyerEmail || !buyerPhone) {
+    // Only the email is required: payment providers (Paystack) need it to charge.
+    // Name and phone are optional — without a phone there is no WhatsApp confirmation.
+    if (!buyerEmail) {
       return NextResponse.json(
-        { error: "Missing required fields: buyer_name, buyer_email, buyer_phone" },
+        { error: "Missing required field: buyer_email" },
         { status: 400 }
       );
     }
